@@ -60,7 +60,7 @@ If it turns out there's no such message, the fallback idea is a **Flex API emula
 ```
 Package.swift                    library CTR2Core + executable "ctr2bridge" + CTR2CoreTests, macOS 13+
 Sources/CTR2Bridge/
-  main.swift       CLI only: monitor | ports | run <config> [-v]
+  main.swift       CLI only: monitor | ports | actions | run <config> [-v]
 Sources/CTR2Core/
   Bridge.swift     public entry point: link + engine + MIDI input for one config
   MIDIInput.swift  CoreMIDI, all sources, UMP MIDI 1.0 parsing, reconnects on setup change
@@ -72,10 +72,12 @@ Sources/CTR2Core/
   Catalogue.swift  CIVFeature / CIVValueKind / CIVCatalogue: data-driven CI-V features, used by both links
   IC7300MK2.swift  the IC-7300 MK2 catalogue
   EncoderHistory.swift  guesses a Quad Dial type for `monitor`
+  ActionReference.swift `ctr2bridge actions`: the action list, built from the code; README's list is its output (a test checks)
   Log.swift
 Tests/CTR2CoreTests/             Swift Testing; run with ./scripts/test.sh (works with Xcode or the Command Line Tools)
 config.example.json              matches the recommended Quad layout in README
-tools/configurator.html          visual configurator (also published as a claude.ai artifact)
+tools/configurator.html          visual configurator (also published as a claude.ai artifact). Its ACT list is checked against the
+                                 code by DocsAndToolsTests; serve it with the top-level launch config "ctr2-configurator" (port 8769)
 ```
 
 ## Next steps (as of 2026-12-09)

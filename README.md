@@ -113,39 +113,117 @@ Add `-v` to see the raw CI-V traffic if something doesn't respond.
 
 ## Actions you can map
 
-**Knobs** (`"encoder"`: the Quad's own types `WheelA`, `WheelB`, `WheelB-r`, `SliderA`, `SliderB`, or the generic `relative-twos`, `relative-offset64`, `relative-signbit`, `absolute` for other MIDI controllers)
+Each entry in `controls` has a `"midi"` match and an `"action"`. Knobs also take an `"encoder"`: the Quad's own types `WheelA`, `WheelB`, `WheelB-r`, `SliderA`, `SliderB`, or the generic `relative-twos`, `relative-offset64`, `relative-signbit`, `absolute` for other MIDI controllers. Optional on knobs: `"sensitivity": 2` (multiplies each click) and `"invert": true`.
 
-| Action | Does |
-|---|---|
-| `tune` | VFO, in the current tuning step |
-| `afGain`, `rfGain`, `rfPower` | Levels |
-| `nrLevel` | Noise-reduction level |
-| `pbtInner`, `pbtOuter` | Twin PBT |
-| `rit` | RIT offset (turns RIT on automatically) |
-| `xit` | XIT (ΔTX) offset (turns XIT on automatically). Icom radios share one offset between RIT and XIT, so both knobs move the same offset |
-| `keySpeed` | Internal keyer speed in wpm (for your paddle) |
-| `cwPitch` | CW pitch, 5 Hz steps |
+Other options:
 
-Optional per knob: `"sensitivity": 2` (multiplies each click), `"invert": true`.
+- `"set"`: a button sets one value instead of stepping, e.g. `{ "action": "agc", "set": "SLOW" }`, `{ "action": "attenuator", "set": "ON" }`, `{ "action": "mode", "set": "CW" }`.
+- `"values"`: a control steps through only these, e.g. `{ "action": "agc", "values": ["FAST", "SLOW"] }`.
+- `"bytes"`: for `civ` only, the command to send as hex (command, sub-command, data; no `FE FE`, addresses or `FD`).
 
-**Buttons**
+The bridge checks every control when it starts and stops with a list of problems if a name or value doesn't fit. The older names `preampCycle` and `agcCycle` still work (they mean `preamp` and `agc`).
 
-| Action | Does |
-|---|---|
-| `stepCycle` | Cycle through `tuningSteps` |
-| `bandUp`, `bandDown` | Move through `bands`, remembering your last frequency and mode on each band |
-| `modeCycle` | Cycle through `modes` |
-| `filterCycle` | FIL1 > FIL2 > FIL3 |
-| `noiseBlanker`, `noiseReduction` | Toggle NB / NR |
-| `preampCycle` | Off > P.AMP1 > P.AMP2 |
-| `agcCycle` | FAST > MID > SLOW |
-| `pbtReset` | Centre both PBT controls |
-| `ritToggle`, `ritClear` | RIT on/off, zero the RIT/XIT offset |
-| `xitToggle` | XIT (ΔTX) on/off |
-| `split` | Toggle split |
-| `atuTune` | Start an ATU tune cycle |
-| `ptt` | **Transmit while held** (a footswitch on the Quad's Key/PTT jack, or a button) |
-| `pttToggle` | Press to transmit, press again to receive |
+This list is generated: `ctr2bridge actions` prints it, and a test fails if it and the code disagree.
+
+<!-- actions:start -->
+**Built in**
+
+| Action | On | Does |
+|---|---|---|
+| `tune` | knob | VFO, in the current tuning step |
+| `keySpeed` | knob | Keyer speed in WPM, 6–48 (for your paddle) |
+| `cwPitch` | knob | CW pitch in 5 Hz steps, 300–900 Hz |
+| `rit` | knob | RIT offset; switches RIT on. Icom radios share one offset between RIT and XIT |
+| `xit` | knob | XIT (ΔTX) offset; switches XIT on. Same offset as RIT |
+| `stepCycle` | button | Next tuning step from `tuningSteps`, wrapping round |
+| `stepDown` | button | Previous tuning step, stopping at the smallest |
+| `stepReset` | button | Back to the first tuning step |
+| `bandUp` | button | Next band in `bands`, remembering the last frequency and mode on each |
+| `bandDown` | button | Previous band |
+| `mode` | button | Select the mode in `"set"`: `LSB`, `USB`, `AM`, `CW`, `RTTY`, `FM`, `CW-R`, `RTTY-R` |
+| `modeCycle` | button | Next mode in `modes` |
+| `filterCycle` | button | FIL1 > FIL2 > FIL3 |
+| `pbtReset` | button | Centre both Twin PBT controls |
+| `ritToggle` | button | RIT on/off |
+| `ritClear` | button | Zero the RIT/XIT offset and switch both off |
+| `xitToggle` | button | XIT (ΔTX) on/off |
+| `ptt` | button | **Transmit while held**, with the PTT safeguards |
+| `pttToggle` | button | Press to transmit, press again to receive (same safeguards) |
+| `civ` | button | Send the CI-V command in `"bytes"`, e.g. `"07 B0"`. Can't key the radio |
+
+**Radio levels**
+
+A knob nudges the level (or a slider sets it). A button needs `"set"`, e.g. `"set": 128`.
+
+| Action | Name | Values |
+|---|---|---|
+| `afGain` | AF gain | 0–255 |
+| `rfGain` | RF gain | 0–255 |
+| `squelch` | Squelch | 0–255 |
+| `apfPeak` | APF peak | 0–255, centre 128 (shown as ±) |
+| `nrLevel` | NR level | 0–255 |
+| `pbtInner` | PBT inner | 0–255, centre 128 (shown as ±) |
+| `pbtOuter` | PBT outer | 0–255, centre 128 (shown as ±) |
+| `notchPosition` | Notch position | 0–255, centre 128 (shown as ±) |
+| `nbLevel` | NB level | 0–255 |
+| `breakInDelay` | Break-in delay | 0–255 |
+| `rfPower` | RF power | 0–255 |
+| `micGain` | Mic gain | 0–255 |
+| `compLevel` | Comp level | 0–255 |
+| `monitorGain` | Monitor gain | 0–255 |
+| `voxGain` | VOX gain | 0–255 |
+| `antiVox` | Anti-VOX | 0–255 |
+| `backlight` | Backlight | 0–255 |
+
+**Radio on/off**
+
+A button flips it, or sets it with `"set": "ON"`/`"OFF"`. A knob with an `encoder` switches it on clockwise, off anticlockwise.
+
+| Action | Name | Values |
+|---|---|---|
+| `noiseBlanker` | NB | `OFF`, `ON` |
+| `noiseReduction` | NR | `OFF`, `ON` |
+| `autoNotch` | Auto notch | `OFF`, `ON` |
+| `compressor` | Comp | `OFF`, `ON` |
+| `monitor` | Monitor | `OFF`, `ON` |
+| `vox` | VOX | `OFF`, `ON` |
+| `manualNotch` | Manual notch | `OFF`, `ON` |
+| `lock` | Lock | `OFF`, `ON` |
+| `attenuator` | ATT | `OFF`, `ON` |
+| `split` | Split | `OFF`, `ON` |
+
+**Radio choices**
+
+A button cycles round (only `"values"` if given) or picks one with `"set"`. A knob with an `encoder` steps through them, stopping at the ends.
+
+| Action | Name | Values |
+|---|---|---|
+| `preamp` | Preamp | `OFF`, `P.AMP1`, `P.AMP2` |
+| `agc` | AGC | `FAST`, `MID`, `SLOW` |
+| `breakIn` | Break-in | `OFF`, `SEMI`, `FULL` |
+| `filterShape` | Filter shape | `SHARP`, `SOFT` |
+| `notchWidth` | Notch width | `WIDE`, `MID`, `NAR` |
+
+**Radio numbers**
+
+A knob steps through the range, stopping at the ends. A button cycles or uses `"set"`.
+
+| Action | Name | Values |
+|---|---|---|
+| `ifFilterWidth` | Filter width | 0–40 |
+
+**Radio actions**
+
+Buttons only.
+
+| Action | Name | Values |
+|---|---|---|
+| `vfoA` | VFO A |  |
+| `vfoB` | VFO B |  |
+| `vfoEqualise` | VFO A=B |  |
+| `vfoSwap` | VFO A/B |  |
+| `atuTune` | ATU tune |  |
+<!-- actions:end -->
 
 ### PTT safety
 
@@ -157,7 +235,7 @@ Optional per knob: `"sensitivity": 2` (multiplies each click), `"invert": true`.
 ## Other ways to connect
 
 - **REMOTE jack:** a USB-to-CI-V cable on the 3.5 mm REMOTE socket works too, at the radio's CI-V Baud Rate (e.g. 19200).
-- **rigctld:** `"link": { "type": "rigctld", "host": "127.0.0.1", "tcpPort": 4532 }`. Tuning, AF/RF/power/NR level, NB/NR, RIT, XIT, split, mode, ATU and PTT work this way. Twin PBT, CW pitch, filter, preamp and AGC need CI-V.
+- **rigctld:** `"link": { "type": "rigctld", "host": "127.0.0.1", "tcpPort": 4532 }`. Tuning, AF/RF/power/NR level, key speed, NB/NR, RIT, XIT, split, mode, ATU and PTT work this way. Everything else, including `civ`, needs CI-V.
 
 ## Troubleshooting
 

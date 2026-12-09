@@ -157,34 +157,88 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding
 <script>
 {
 // ---------- vocabulary ----------
+// [label on the Quad (8 chars), group, knob|btn|ptt, what it does].
+// A key such as "agc=FAST" means action "agc" with "set": "FAST". Every key must be valid for the bridge:
+// CTR2CoreTests checks this file against the code (ConfiguratorTests).
 const ACT = {
+  // Tuning
   tune:['VFO','Tuning','knob','Main tuning in the current step'],
   rit:['RIT','Tuning','knob','RIT offset; SliderB, touch the label on the Quad to zero'],
-  afGain:['AF Gain','Levels','knob','Audio volume'],
-  rfGain:['RF Gain','Levels','knob','Receiver RF gain'],
-  rfPower:['RF Pwr','Levels','knob','Transmit power'],
-  nrLevel:['NR Lvl','Noise','knob','Noise-reduction depth'],
-  pbtInner:['PBT In','Filter','knob','Twin PBT inner'],
-  pbtOuter:['PBT Out','Filter','knob','Twin PBT outer'],
-  keySpeed:['Key Spd','CW','knob','Internal keyer speed for your paddle'],
-  cwPitch:['CW Pitch','CW','knob','CW pitch in 5 Hz steps'],
-  stepCycle:['Step','Tuning','btn','Cycle the tuning step'],
+  xit:['XIT','Tuning','knob','XIT (ΔTX) offset; shares the RIT offset on Icom radios'],
+  stepCycle:['Step +','Tuning','btn','Next tuning step, wrapping round'],
+  stepDown:['Step -','Tuning','btn','Previous tuning step, stops at the smallest'],
+  stepReset:['Step rst','Tuning','btn','Back to the first tuning step'],
   ritToggle:['RIT tgl','Tuning','btn','RIT on/off'],
-  ritClear:['RIT clr','Tuning','btn','Zero the RIT offset'],
+  ritClear:['RIT clr','Tuning','btn','Zero RIT/XIT and switch both off'],
+  xitToggle:['XIT tgl','Tuning','btn','XIT on/off'],
   split:['Split','Tuning','btn','Split on/off'],
-  bandUp:['Band ^','Band and mode','btn','Next band, remembers frequency'],
+  vfoSwap:['A/B','VFO','btn','Swap VFO A and B'],
+  vfoEqualise:['A=B','VFO','btn','Copy VFO A to B'],
+  vfoA:['VFO A','VFO','btn','Select VFO A'],
+  vfoB:['VFO B','VFO','btn','Select VFO B'],
+  // Band and mode
+  bandUp:['Band ^','Band and mode','btn','Next band, remembers frequency and mode'],
   bandDown:['Band v','Band and mode','btn','Previous band'],
   modeCycle:['Mode','Band and mode','btn','Cycle the chosen modes'],
+  'mode=CW':['CW','Band and mode','btn','Select CW'],
+  'mode=CW-R':['CW-R','Band and mode','btn','Select CW-R'],
+  'mode=USB':['USB','Band and mode','btn','Select USB'],
+  'mode=LSB':['LSB','Band and mode','btn','Select LSB'],
+  'mode=AM':['AM','Band and mode','btn','Select AM'],
+  'mode=FM':['FM','Band and mode','btn','Select FM'],
+  'mode=RTTY':['RTTY','Band and mode','btn','Select RTTY'],
+  'mode=RTTY-R':['RTTY-R','Band and mode','btn','Select RTTY-R'],
+  // Levels
+  afGain:['AF Gain','Levels','knob','Audio volume'],
+  rfGain:['RF Gain','Levels','knob','Receiver RF gain'],
+  squelch:['Squelch','Levels','knob','Squelch level'],
+  backlight:['Backlit','Levels','knob','Screen backlight'],
+  // Filter
+  ifFilterWidth:['Width','Filter','knob','IF filter width, 50 Hz to 3.6 kHz (SSB/CW)'],
+  pbtInner:['PBT In','Filter','knob','Twin PBT inner'],
+  pbtOuter:['PBT Out','Filter','knob','Twin PBT outer'],
+  notchPosition:['Notch','Filter','knob','Manual notch position'],
   filterCycle:['Filter','Filter','btn','FIL1 > FIL2 > FIL3'],
+  filterShape:['Shape','Filter','btn','SHARP / SOFT'],
   pbtReset:['PBT ctr','Filter','btn','Centre both PBT controls'],
-  noiseReduction:['NR tgl','Noise','btn','NR on/off'],
-  noiseBlanker:['NB tgl','Noise','btn','NB on/off'],
-  preampCycle:['Preamp','Front end','btn','Off > P.AMP1 > P.AMP2'],
-  agcCycle:['AGC','Front end','btn','FAST > MID > SLOW'],
+  autoNotch:['A-Notch','Filter','btn','Auto notch on/off'],
+  manualNotch:['M-Notch','Filter','btn','Manual notch on/off'],
+  notchWidth:['N Width','Filter','btn','Manual notch WIDE > MID > NAR'],
+  // Noise
+  nrLevel:['NR Lvl','Noise','knob','Noise-reduction depth'],
+  nbLevel:['NB Lvl','Noise','knob','Noise-blanker level'],
+  noiseReduction:['NR','Noise','btn','NR on/off'],
+  noiseBlanker:['NB','Noise','btn','NB on/off'],
+  // Front end
+  preamp:['Preamp','Front end','btn','Off > P.AMP1 > P.AMP2'],
+  attenuator:['ATT','Front end','btn','20 dB attenuator on/off'],
+  agc:['AGC','Front end','btn','FAST > MID > SLOW'],
+  'agc=FAST':['AGC F','Front end','btn','AGC FAST'],
+  'agc=MID':['AGC M','Front end','btn','AGC MID'],
+  'agc=SLOW':['AGC S','Front end','btn','AGC SLOW'],
+  // CW
+  keySpeed:['Key Spd','CW','knob','Keyer speed for your paddle, in WPM'],
+  cwPitch:['CW Pitch','CW','knob','CW pitch in 5 Hz steps'],
+  apfPeak:['APF','CW','knob','Audio peak filter centre'],
+  breakInDelay:['BK Delay','CW','knob','Semi break-in delay'],
+  breakIn:['BK-IN','CW','btn','Break-in OFF > SEMI > FULL'],
+  // Transmit
+  rfPower:['RF Pwr','Transmit','knob','Transmit power'],
+  micGain:['Mic Gain','Transmit','knob','Microphone gain'],
+  compLevel:['Comp Lvl','Transmit','knob','Speech compressor level'],
+  monitorGain:['Mon Gain','Transmit','knob','Monitor level'],
+  voxGain:['VOX Gain','Transmit','knob','VOX sensitivity'],
+  antiVox:['Anti VOX','Transmit','knob','Anti-VOX level'],
+  compressor:['Comp','Transmit','btn','Speech compressor on/off'],
+  monitor:['Monitor','Transmit','btn','Monitor on/off'],
+  vox:['VOX','Transmit','btn','VOX on/off'],
   atuTune:['ATU','Transmit','btn','Start an ATU tune'],
+  lock:['Lock','Transmit','btn','Dial lock on/off'],
   pttToggle:['PTT tgl','Transmit','btn','Press to transmit, press again to receive'],
   ptt:['PTT','Transmit','ptt','Hold to transmit (also enables the Key/PTT jack RING)']
 };
+// Names from earlier versions, converted when a saved layout loads.
+const RENAMED = {preampCycle:'preamp', agcCycle:'agc'};
 const SLOT = {turn:['Turn','dial'],push:['Push and turn','dial'],short:['Short press','btn'],long:['Long press','btn']};
 for(let i=1;i<=6;i++) SLOT['b'+i]=['Screen button '+i,'btn'];
 const CTRL = [
@@ -199,10 +253,10 @@ const CTRL = [
 ];
 const MODES=['CW','USB','LSB','AM','FM','RTTY','CW-R','RTTY-R'];
 const RECOMMENDED = {
-  map:{D:{turn:'tune',push:'rit',short:'stepCycle',long:'ritClear'},A:{turn:'afGain',push:'rfGain',short:'noiseReduction',long:'noiseBlanker'},
-       B:{turn:'pbtInner',push:'pbtOuter',short:'pbtReset',long:'filterCycle'},C:{turn:'nrLevel',push:'rfPower',short:'modeCycle',long:'agcCycle'},
+  map:{D:{turn:'tune',push:'rit',short:'stepCycle',long:'stepDown'},A:{turn:'afGain',push:'rfGain',short:'noiseReduction',long:'noiseBlanker'},
+       B:{turn:'pbtInner',push:'pbtOuter',short:'pbtReset',long:'filterCycle'},C:{turn:'nrLevel',push:'rfPower',short:'modeCycle',long:'agc'},
        SW1:{short:'ptt'},SW2:{short:'bandUp',long:'bandDown'},ring:{turn:'keySpeed'},
-       screen:{b1:'atuTune',b2:'split',b3:'preampCycle',b4:'ritToggle',b5:'bandDown',b6:'bandUp'}},
+       screen:{b1:'atuTune',b2:'split',b3:'preamp',b4:'ritClear',b5:'vfoSwap',b6:'attenuator'}},
   labels:{},
   set:{port:'/dev/cu.usbmodem-REPLACE-WITH-USB-B',addr:'B6',baud:'115200',steps:'10, 50, 100, 500, 1000, 5000',ch:'1',ptt:'99',tot:'180',modes:['CW','USB','LSB']}
 };
@@ -211,6 +265,9 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 let S, sel='D', hist=[];
 try{S=JSON.parse(localStorage.getItem('ctr2cfg-v1'))}catch(e){}
 if(!S||!S.map) S=clone(RECOMMENDED);
+// Bring a layout saved by an earlier version up to date, and drop anything this version doesn't know.
+for(const m of Object.values(S.map)) for(const k of Object.keys(m||{})){ if(RENAMED[m[k]]) m[k]=RENAMED[m[k]]; if(!ACT[m[k]]) delete m[k]; }
+for(const k of Object.keys(S.labels||{})){ if(RENAMED[k]){ S.labels[RENAMED[k]]??=S.labels[k]; delete S.labels[k]; } }
 const save=()=>{try{localStorage.setItem('ctr2cfg-v1',JSON.stringify(S))}catch(e){}};
 const change=fn=>{hist.push(JSON.stringify(S));if(hist.length>60)hist.shift();fn();save();render()};
 const label=a=>(S.labels[a]??ACT[a][0]).slice(0,8);
@@ -233,7 +290,9 @@ function alloc(){
   }}
   return {dial,btn,where};
 }
-const typeOf=a=>a==='rit'?'SliderB':'WheelA';
+const typeOf=a=>a==='rit'||a==='xit'?'SliderB':'WheelA';
+// "agc=FAST" -> { action: "agc", set: "FAST" }
+const actionOf=a=>{const [action,set]=a.split('=');return set?{action,set}:{action}};
 
 // ---------- device drawing ----------
 const parts=document.getElementById('parts');
@@ -344,11 +403,11 @@ function drawInsp(){
 function build(){
   const N=alloc(), st=S.set, ch=+st.ch||1, ctrls=[];
   const steps=st.steps.split(/[^0-9]+/).map(Number).filter(n=>n>0);
-  for(const [a,n] of N.dial) ctrls.push({name:`Dial ${n} ${label(a)}`,midi:{type:'cc',channel:ch,number:n},action:a,encoder:typeOf(a)});
-  for(const [a,n] of [...N.btn].sort((x,y)=>x[1]-y[1])) ctrls.push({name:`Button ${n} ${label(a)}`,midi:{type:'note',channel:ch,number:n},action:a});
+  for(const [a,n] of N.dial) ctrls.push({name:`Dial ${n} ${label(a)}`,midi:{type:'cc',channel:ch,number:n},...actionOf(a),encoder:typeOf(a)});
+  for(const [a,n] of [...N.btn].sort((x,y)=>x[1]-y[1])) ctrls.push({name:`Button ${n} ${label(a)}`,midi:{type:'note',channel:ch,number:n},...actionOf(a)});
   const anyPTT=Object.values(S.map).some(m=>m&&m.short==='ptt');
   if(anyPTT) ctrls.push({name:'PTT (SW1, Key/PTT jack, PTT page)',midi:{type:'note',channel:ch,number:+st.ptt},action:'ptt'});
-  const cfg={midiSource:'CTR2',link:{type:'civ-serial',port:st.port,baud:+st.baud,radioAddress:st.addr,controllerAddress:'E0'},
+  const cfg={midiSource:'M5STACK',link:{type:'civ-serial',port:st.port,baud:+st.baud,radioAddress:st.addr,controllerAddress:'E0'},
     tuningSteps:steps.length?steps:[100],snapToStep:true,levelStep:3,ritStep:10,pttTimeoutSeconds:+st.tot||180,pollSeconds:1,
     modes:st.modes.length?st.modes:['CW'],bands:BANDS,controls:ctrls};
   document.getElementById('json').textContent=JSON.stringify(cfg,null,2);
@@ -360,7 +419,7 @@ function build(){
   h+='</tbody></table><h4>2. Buttons (Settings > Edit Btn Label)</h4><table class="stack"><thead><tr><th>Button</th><th>Label</th><th>Used by</th></tr></thead><tbody>';
   for(const [a,n] of [...N.btn].sort((x,y)=>x[1]-y[1])) h+=`<tr><td class="n">${n}</td><td>${esc(label(a))}</td><td>${esc(N.where[a].join(', '))}</td></tr>`;
   if(!N.btn.size) h+='<tr><td colspan="3">None yet</td></tr>';
-  h+='</tbody></table><h4>3. Controls menu</h4><table class="stack"><thead><tr><th>Control</th><th>Turn / short</th><th>Push+turn / long</th></tr></thead><tbody>';
+  h+='</tbody></table><h4>3. Controls menu (Buttons are listed by label)</h4><table class="stack"><thead><tr><th>Control</th><th>Turn / short</th><th>Push+turn / long</th></tr></thead><tbody>';
   const nm=(a,k)=>!a?'':(a==='ptt'?'PTT':(k==='dial'?`Dial ${N.dial.get(a)} ${label(a)}`:`${label(a)} (btn ${N.btn.get(a)})`));
   for(const c of CTRL){ if(!c.x) continue; const m=S.map[c.id]||{};
     if(c.sw) h+=`<tr><td>${c.name}</td><td>${esc(isPTT(c.id)?'PTT (Settings > '+c.id+' Setup)':nm(m.short,'btn'))}</td><td>${esc(isPTT(c.id)?'':nm(m.long,'btn'))}</td></tr>`;

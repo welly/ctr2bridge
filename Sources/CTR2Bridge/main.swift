@@ -7,6 +7,7 @@ ctr2bridge: use a Lynovation CTR2 controller (CTR2-Dial MIDI mode) with an Icom 
   ctr2bridge monitor [source-filter]   Show every MIDI message the controller sends (use this to fill in the config)
   ctr2bridge ports                      List serial ports (find your CI-V cable)
   ctr2bridge run <config.json> [-v]     Run the bridge. -v also prints raw CI-V traffic
+  ctr2bridge actions                    List every action a control can use (Markdown)
 """
 
 var signalSources: [DispatchSourceSignal] = []
@@ -90,6 +91,8 @@ case "monitor":
     monitor(filter: args.count > 1 ? args[1] : nil)
 case "ports":
     listPorts()
+case "actions":
+    print(ActionReference.markdown(), terminator: "")
 case "run" where args.count > 1:
     run(configPath: args[1])
 default:
