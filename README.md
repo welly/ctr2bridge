@@ -111,6 +111,46 @@ Add `-v` to see the raw CI-V traffic if something doesn't respond.
 
 ---
 
+## Program the Quad from the config
+
+Instead of setting up the Quad by hand, the bridge can write its layout into a Quad settings file. It starts
+from a fresh export of your Quad and changes only what the config says, so everything else on the Quad (the
+other map, macros, display options) stays as it was.
+
+1. In the config, say where each control is on the Quad with `"quad"`, and optionally give its `"label"`
+   (8 characters at most):
+
+   ```json
+   { "midi": { "type": "cc", "channel": 1, "number": 100 }, "action": "tune", "encoder": "WheelA", "quad": ["knobD.turn"], "label": "VFO" },
+   { "midi": { "type": "note", "channel": 1, "number": 7 }, "action": "stepCycle", "quad": ["knobD.short"], "label": "Step +" }
+   ```
+
+   Places: `knobA` to `knobD` with `.turn`, `.push` (push and turn), `.short` or `.long`; `sw1` and `sw2` with
+   `.short` or `.long`; and `ring`. Turns and the ring need a CC control (Dials 100–117), presses a note
+   (Buttons 1–60). A control can be in more than one place. The Dial type comes from `"encoder"`, and PTT's
+   note (96–99) becomes the Quad's PTT->MIDI setting.
+
+2. Export the Quad's settings. The Quad has its own serial port, not one of the radio's two (here it's
+   `/dev/cu.usbmodem14301`; `ctr2bridge ports` lists them). Start the export first, **then** choose export on
+   the Quad's Settings page:
+
+   ```bash
+   ctr2bridge quad export /dev/cu.usbmodem14301 ~/quad-backup.ctr2
+   ```
+
+   Keep this file: it's your backup.
+
+3. Write the layout into a copy:
+
+   ```bash
+   ctr2bridge quad write ~/ctr2.json ~/quad-backup.ctr2 ~/quad-new.ctr2
+   ```
+
+   It lists every change, and anything still set on the Quad that the config doesn't handle (a knob press left
+   over from earlier, say). Nothing is sent to the Quad: importing the file comes next.
+
+The file format is described in [docs/ctr2-settings-format.md](docs/ctr2-settings-format.md).
+
 ## Actions you can map
 
 Each entry in `controls` has a `"midi"` match and an `"action"`. Knobs also take an `"encoder"`: the Quad's own types `WheelA`, `WheelB`, `WheelB-r`, `SliderA`, `SliderB`, or the generic `relative-twos`, `relative-offset64`, `relative-signbit`, `absolute` for other MIDI controllers. Optional on knobs: `"sensitivity": 2` (multiplies each click) and `"invert": true`.

@@ -155,6 +155,11 @@ struct ControlMapping: Codable {
     /// Multiplier for each knob click. Default 1.
     var sensitivity: Int?
     var invert: Bool?
+    /// Where this control is on the Quad, for `ctr2bridge quad write`: "knobD.turn", "knobA.push", "sw2.short",
+    /// "knobB.long", "ring". The bridge itself ignores it.
+    var quad: [QuadSlot]?
+    /// The Dial or Button label to write to the Quad (8 characters at most). The bridge itself ignores it.
+    var label: String?
 }
 
 struct Band: Codable {

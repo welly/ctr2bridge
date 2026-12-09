@@ -32,11 +32,10 @@
   ],
 
   "controls": [
-    { "name": "Knob D turn: VFO",       "midi": { "type": "cc", "channel": 1, "number": 100 }, "action": "tune",   "encoder": "WheelA" },
-    { "name": "Knob A turn: Volume",    "midi": { "type": "cc", "channel": 1, "number": 101 }, "action": "afGain", "encoder": "WheelA" },
-    { "name": "Knob B turn: RIT fq",    "midi": { "type": "cc", "channel": 1, "number": 107 }, "action": "rit",    "encoder": "SliderB" },
-    { "name": "Knob C turn: XIT fq",    "midi": { "type": "cc", "channel": 1, "number": 108 }, "action": "xit",    "encoder": "SliderB" },
-
+    { "name": "Knob D turn: VFO",       "midi": { "type": "cc", "channel": 1, "number": 100 }, "action": "tune",   "encoder": "WheelA",  "quad": ["knobD.turn"] },
+    { "name": "Knob A turn: Volume",    "midi": { "type": "cc", "channel": 1, "number": 101 }, "action": "afGain", "encoder": "WheelA",  "quad": ["knobA.turn"] },
+    { "name": "Knob B turn: RIT fq",    "midi": { "type": "cc", "channel": 1, "number": 107 }, "action": "rit",    "encoder": "SliderB", "quad": ["knobB.turn"] },
+    { "name": "Knob C turn: XIT fq",    "midi": { "type": "cc", "channel": 1, "number": 108 }, "action": "xit",    "encoder": "SliderB", "quad": ["knobC.turn"] },
 
     { "name": "PTT (SW1 / Key-PTT jack / PTT page), PTT->MIDI 99", "midi": { "type": "note", "channel": 1, "number": 99 }, "action": "ptt" }
   ]
