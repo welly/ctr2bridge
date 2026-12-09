@@ -1,0 +1,42 @@
+{
+  "midiSource": "M5STACK",
+
+  "link": {
+    "type": "civ-serial",
+    "port": "/dev/cu.usbmodem-REPLACE-WITH-USB-B",
+    "baud": 115200,
+    "radioAddress": "B6",
+    "controllerAddress": "E0"
+  },
+
+  "tuningSteps": [10, 50, 100, 500, 1000, 5000],
+  "snapToStep": true,
+  "levelStep": 3,
+  "ritStep": 10,
+  "pttTimeoutSeconds": 180,
+  "pollSeconds": 1,
+  "modes": ["CW", "USB", "LSB"],
+
+  "bands": [
+    { "name": "160m", "low": 1810000,  "high": 2000000,  "start": 1836000 },
+    { "name": "80m",  "low": 3500000,  "high": 3800000,  "start": 3560000 },
+    { "name": "60m",  "low": 5258500,  "high": 5406500,  "start": 5262000 },
+    { "name": "40m",  "low": 7000000,  "high": 7200000,  "start": 7030000 },
+    { "name": "30m",  "low": 10100000, "high": 10150000, "start": 10116000 },
+    { "name": "20m",  "low": 14000000, "high": 14350000, "start": 14060000 },
+    { "name": "17m",  "low": 18068000, "high": 18168000, "start": 18086000 },
+    { "name": "15m",  "low": 21000000, "high": 21450000, "start": 21060000 },
+    { "name": "12m",  "low": 24890000, "high": 24990000, "start": 24906000 },
+    { "name": "10m",  "low": 28000000, "high": 29700000, "start": 28060000 },
+    { "name": "6m",   "low": 50000000, "high": 52000000, "start": 50090000 }
+  ],
+
+  "controls": [
+    { "name": "Knob D turn: VFO",       "midi": { "type": "cc", "channel": 1, "number": 100 }, "action": "tune",   "encoder": "WheelA" },
+    { "name": "Knob A turn: Volume",    "midi": { "type": "cc", "channel": 1, "number": 101 }, "action": "afGain", "encoder": "SliderA" },
+    { "name": "Knob B turn: RIT fq",    "midi": { "type": "cc", "channel": 1, "number": 107 }, "action": "rit",    "encoder": "SliderB" },
+    { "name": "Knob C turn: XIT fq",    "midi": { "type": "cc", "channel": 1, "number": 108 }, "action": "xit",    "encoder": "SliderB" },
+
+    { "name": "PTT (SW1 / Key-PTT jack / PTT page), PTT->MIDI 99", "midi": { "type": "note", "channel": 1, "number": 99 }, "action": "ptt" }
+  ]
+}

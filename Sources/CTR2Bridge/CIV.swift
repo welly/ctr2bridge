@@ -1,0 +1,233 @@
+import Foundation
+
+/// Icom CI-V encoding helpers.
+enum CIV {
+    static let preamble: UInt8 = 0xFE
+    static let end: UInt8 = 0xFD
+    static let ok: UInt8 = 0xFB
+    static let ng: UInt8 = 0xFA
+
+    static func frame(to: UInt8, from: UInt8, _ body: [UInt8]) -> [UInt8] {
+        [preamble, preamble, to, from] + body + [end]
+    }
+
+    /// Frequency in Hz -> 5 bytes BCD, least significant first. 14.074000 MHz -> 00 40 07 14 00
+    static func encodeFrequency(_ hz: Int) -> [UInt8] {
+        var v = max(0, hz)
+        var out: [UInt8] = []
+        for _ in 0..<5 {
+            let lo = v % 10; v /= 10
+            let hi = v % 10; v /= 10
+            out.append(UInt8(hi << 4 | lo))
+        }
+        return out
+    }
+
+    static func decodeFrequency<C: Collection>(_ bytes: C) -> Int where C.Element == UInt8 {
+        var hz = 0, mult = 1
+        for b in bytes {
+            hz += Int(b & 0x0F) * mult; mult *= 10
+            hz += Int(b >> 4) * mult; mult *= 10
+        }
+        return hz
+    }
+
+    /// 0...255 -> 2 bytes BCD, most significant first. 128 -> 01 28
+    static func encodeLevel(_ value: Int) -> [UInt8] {
+        let v = min(255, max(0, value))
+        return [UInt8(v / 100), UInt8(((v / 10) % 10) << 4 | (v % 10))]
+    }
+
+    static func decodeLevel(_ b0: UInt8, _ b1: UInt8) -> Int {
+        Int(b0 >> 4) * 1000 + Int(b0 & 0x0F) * 100 + Int(b1 >> 4) * 10 + Int(b1 & 0x0F)
+    }
+
+    /// RIT offset -9999...+9999 Hz -> [10Hz|1Hz] [1kHz|100Hz] [sign]
+    static func encodeRIT(_ hz: Int) -> [UInt8] {
+        let a = min(9999, abs(hz))
+        return [
+            UInt8(((a / 10) % 10) << 4 | (a % 10)),
+            UInt8(((a / 1000) % 10) << 4 | ((a / 100) % 10)),
+            hz < 0 ? 0x01 : 0x00,
+        ]
+    }
+
+    static func decodeRIT(_ b: [UInt8]) -> Int {
+        guard b.count >= 3 else { return 0 }
+        let v = Int(b[0] & 0x0F) + Int(b[0] >> 4) * 10 + Int(b[1] & 0x0F) * 100 + Int(b[1] >> 4) * 1000
+        return b[2] == 0x01 ? -v : v
+    }
+}
+
+/// Talks CI-V over a serial port: the IC-7300 MK2 USB (B) virtual COM port (recommended),
+/// or a CI-V cable on the REMOTE jack.
+final class CIVSerialLink: RadioLink {
+    var onUpdate: ((RadioUpdate) -> Void)?
+
+    private let path: String
+    private let baud: Int
+    private let radio: UInt8
+    private let me: UInt8
+    private var fd: Int32 = -1
+    private var readSource: DispatchSourceRead?
+    private let ioQueue = DispatchQueue(label: "civ.io")
+    private let writeQueue = DispatchQueue(label: "civ.write")
+    private var rx: [UInt8] = []
+
+    init(port: String, baud: Int, radioAddress: UInt8, controllerAddress: UInt8) {
+        self.path = port
+        self.baud = baud
+        self.radio = radioAddress
+        self.me = controllerAddress
+    }
+
+    func start() throws {
+        fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK)
+        guard fd >= 0 else {
+            throw NSError(domain: "CTR2Bridge", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Could not open \(path): \(String(cString: strerror(errno)))"])
+        }
+        var t = termios()
+        tcgetattr(fd, &t)
+        cfmakeraw(&t)
+        cfsetspeed(&t, speed_t(baud))
+        t.c_cflag |= tcflag_t(CLOCAL | CREAD)
+        t.c_cflag &= ~tcflag_t(CCTS_OFLOW | CRTS_IFLOW)   // no hardware flow control
+        guard tcsetattr(fd, TCSANOW, &t) == 0 else {
+            throw NSError(domain: "CTR2Bridge", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "Could not configure \(path) at \(baud) baud"])
+        }
+        tcflush(fd, TCIOFLUSH)
+
+        let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: ioQueue)
+        src.setEventHandler { [weak self] in self?.readAvailable() }
+        src.resume()
+        readSource = src
+        Log.info("CI-V: opened \(path) at \(baud) baud, radio \(String(format: "%02X", radio)), controller \(String(format: "%02X", me))")
+    }
+
+    // MARK: - Sending
+
+    private func send(_ body: [UInt8]) {
+        let bytes = CIV.frame(to: radio, from: me, body)
+        writeQueue.async { [fd] in
+            guard fd >= 0 else { return }
+            Log.debug("CI-V >> \(bytes.hex)")
+            var written = 0
+            while written < bytes.count {
+                let n = bytes[written...].withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count) }
+                if n > 0 { written += n }
+                else if errno == EAGAIN { usleep(1000) }
+                else { Log.error("CI-V write failed: \(String(cString: strerror(errno)))"); return }
+            }
+            // Leave a short gap between frames (CI-V on the REMOTE jack is a shared half-duplex bus).
+            usleep(12_000)
+        }
+    }
+
+    func requestState() {
+        requestFrequencyAndMode()
+        for l in Level.allCases { send([0x14, l.civSub]) }
+        for f in RadioFunction.allCases { send([0x16, f.civSub]) }
+        send([0x0F])        // split
+        send([0x21, 0x00])  // RIT offset
+        send([0x21, 0x01])  // RIT on/off
+        send([0x21, 0x02])  // ΔTX (XIT) on/off
+    }
+
+    func requestFrequencyAndMode() {
+        send([0x03])
+        send([0x04])
+    }
+
+    func setFrequency(_ hz: Int) { send([0x05] + CIV.encodeFrequency(hz)) }
+
+    func setMode(_ mode: RadioMode, filter: Int?) {
+        if let f = filter { send([0x06, mode.civCode, UInt8(min(3, max(1, f)))]) }
+        else { send([0x06, mode.civCode]) }
+    }
+
+    func setLevel(_ level: Level, _ value: Int) { send([0x14, level.civSub] + CIV.encodeLevel(value)) }
+    func setFunction(_ function: RadioFunction, _ value: Int) { send([0x16, function.civSub, UInt8(value)]) }
+    func setRITOffset(_ hz: Int) { send([0x21, 0x00] + CIV.encodeRIT(hz)) }
+    func setRITEnabled(_ on: Bool) { send([0x21, 0x01, on ? 0x01 : 0x00]) }
+    // Icom radios keep one offset for both RIT and ΔTX, so XIT writes the same register.
+    func setXITOffset(_ hz: Int) { setRITOffset(hz) }
+    func setXITEnabled(_ on: Bool) { send([0x21, 0x02, on ? 0x01 : 0x00]) }
+    func setSplit(_ on: Bool) { send([0x0F, on ? 0x01 : 0x00]) }
+    func atuTune() { send([0x1C, 0x01, 0x02]) }
+    func setPTT(_ on: Bool) { send([0x1C, 0x00, on ? 0x01 : 0x00]) }
+
+    /// Used at shutdown: write an unkey frame immediately, bypassing the queue.
+    func forceUnkey() {
+        guard fd >= 0 else { return }
+        let bytes = CIV.frame(to: radio, from: me, [0x1C, 0x00, 0x00])
+        _ = bytes.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count) }
+        tcdrain(fd)
+    }
+
+    // MARK: - Receiving
+
+    private func readAvailable() {
+        var buf = [UInt8](repeating: 0, count: 512)
+        let n = buf.withUnsafeMutableBytes { read(fd, $0.baseAddress, 512) }
+        guard n > 0 else { return }
+        rx.append(contentsOf: buf[0..<n])
+        parseFrames()
+    }
+
+    private func parseFrames() {
+        while true {
+            guard let start = rx.firstIndex(of: CIV.preamble) else { rx.removeAll(); return }
+            if start > 0 { rx.removeFirst(start) }
+            guard let endIdx = rx.firstIndex(of: CIV.end) else {
+                if rx.count > 256 { rx.removeAll() }   // junk
+                return
+            }
+            var frame = Array(rx[0...endIdx])
+            rx.removeFirst(endIdx + 1)
+            while frame.count > 1 && frame[0] == CIV.preamble && frame[1] == CIV.preamble && frame.count > 2 && frame[2] == CIV.preamble {
+                frame.removeFirst()  // extra FE bytes
+            }
+            handle(frame)
+        }
+    }
+
+    private func handle(_ frame: [UInt8]) {
+        // FE FE to from cmd [data...] FD
+        guard frame.count >= 6, frame[0] == CIV.preamble, frame[1] == CIV.preamble else { return }
+        let to = frame[2], from = frame[3]
+        // Ignore our own frames echoed on the bus, and traffic between other devices.
+        guard from == radio, to == me || to == 0x00 else { return }
+        Log.debug("CI-V << \(frame.hex)")
+        let cmd = frame[4]
+        let data = Array(frame[5..<(frame.count - 1)])
+
+        switch cmd {
+        case 0x00, 0x03:
+            if data.count >= 5 { onUpdate?(.frequency(CIV.decodeFrequency(data.prefix(5)))) }
+        case 0x01, 0x04:
+            if let first = data.first, let m = RadioMode(civCode: first) {
+                onUpdate?(.mode(m, filter: data.count > 1 ? Int(data[1]) : nil))
+            }
+        case 0x14:
+            if data.count >= 3, let l = Level(civSub: data[0]) {
+                onUpdate?(.level(l, CIV.decodeLevel(data[1], data[2])))
+            }
+        case 0x16:
+            if data.count >= 2, let f = RadioFunction(civSub: data[0]) {
+                onUpdate?(.function(f, Int(data[1])))
+            }
+        case 0x0F:
+            if let v = data.first, v <= 1 { onUpdate?(.split(v == 1)) }
+        case 0x21:
+            if data.first == 0x00, data.count >= 4 { onUpdate?(.ritOffset(CIV.decodeRIT(Array(data[1...])))) }
+            if data.first == 0x01, data.count >= 2 { onUpdate?(.ritEnabled(data[1] == 0x01)) }
+            if data.first == 0x02, data.count >= 2 { onUpdate?(.xitEnabled(data[1] == 0x01)) }
+        case CIV.ng:
+            Log.debug("CI-V: radio rejected a command (NG)")
+        default:
+            break
+        }
+    }
+}

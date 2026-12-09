@@ -1,0 +1,80 @@
+# CTR2Bridge
+
+A macOS command-line app (Swift Package, CoreMIDI) that lets a **Lynovation CTR2-Quad** controller, running CTR2-Dial firmware in **MIDI mode**, control an **Icom IC-7300 MK2** over CI-V. It replaces SDR-Control, which the owner no longer uses.
+
+## Status
+
+- The code was first written without a compiler, but it **builds cleanly** (debug and release, no errors or warnings) with Xcode 26.6 / Swift 6.3.3. Build with `swift build`; the binary is `.build/debug/ctr2bridge` (run it from this folder or use the full path).
+- The CI-V BCD encoding (frequency, levels, RIT) was checked against Icom's examples in Python and is correct.
+- **Controller tested (2026-12-08, firmware v3.00.00):** the Quad appears as `M5STACK_DIAL` on MIDI channel 1. Measured layout: Knob D turn = CC 100 WheelA (VFO), Knob A = CC 101 slider (Volume), Knob B = CC 107 SliderB (RIT), Knob C = CC 108 SliderB (XIT), Knob D push+turn = CC 112 slider (Zoom, unused), PTT = note 99. Knob presses send nothing. `config.example.json` matches this.
+- **Not yet tested against the radio.**
+- `.ctr2` settings files (Quad import/export) are plain-text `key=value` lists (dialType_D*, dialLbl_D*, btnLbl_D*, knob*/gSw* assignments, opt.pttCtrl_D). Plan: generate them from the bridge config later (phase 2).
+
+## The station (fixed decisions, don't redesign these)
+
+- **QSO Director** controls the radio over **LAN**. Leave it alone.
+- **iDigi** uses the radio's **USB (A)** virtual COM port. Leave it alone.
+- **The bridge uses USB (B)**: the MK2's USB-C port has two virtual COM ports, and USB (B) is set to CI-V (`MENU > SET > Connectors > USB (B) Function = CI-V`). No extra cable and no REMOTE jack. The owner explicitly rejected the extra cable.
+- CI-V address: **B6h** assumed, taken from the MK2 CI-V reference guide's examples. The owner should confirm it on the radio. Baud 115200.
+- On macOS the radio appears as two `/dev/cu.usbmodem…` ports. USB (B) is normally the higher-numbered one.
+- The bridge **polls** the radio (frequency and mode every `pollSeconds`, the full state every 5th poll), so it doesn't depend on CI-V Transceive.
+- **CW keying is planned for later**: making the Quad's paddle and key ports work through the bridge. Not implemented yet; for now the owner's paddle plugs into the radio's KEY jack.
+- **PTT is wanted** (for a future desktop mic). It is implemented with safeguards: a timeout (`pttTimeoutSeconds`, default 180), unkey when MIDI devices change, and unkey on quit **only if the bridge keyed the radio**. Keep all of these.
+- Never assign USB SEND or USB Keying to USB (B) DTR/RTS (opening the port could key the radio). This is in the README.
+
+## CTR2-Quad MIDI facts (from "CTR2-Dial MIDI Mode Manual v3.00", Nov 2026)
+
+- MIDI mode is documented as **one-way**: the controller only sends.
+- **Dial controls** 100–117 = MIDI **CC 100–117**. Each has a type:
+  - **WheelA**: 64 ± n, where the distance from 64 is the speed.
+  - **WheelB**: 1 = up, 126 = down.
+  - **WheelB-r**: reversed WheelB.
+  - **SliderA**: 0–127.
+  - **SliderB**: 0–127, centred on 64 (for RIT/XIT; touching the label re-centres it).
+  - **Buttons wheel**: a note pair; dial 100 sends 60/61, 101 sends 62/63, and so on.
+- **Buttons** 1–60 = MIDI **notes 1–60** (note on, then note off straight away).
+- **PTT->MIDI**: 99 by default (96–99 selectable). PTT comes from the virtual PTT page, SW1 when set to PTT, and the RING of the Key/PTT jack (wired to SW1).
+- The physical knobs and switches have no MIDI numbers of their own. On the Quad, the **Controls** menu assigns each knob's turn and push-and-turn to a Dial control, and each switch's short and long press to a Button.
+- Labels are 8 characters. They can be edited on the device or over the controller's USB serial terminal (VT100, 41×20). Settings import/export uses XModem `.CTR2` files.
+- **MIDI channel isn't documented**, but the Quad was measured on channel 1.
+- Prefer **WheelA** for levels: SliderA keeps its own position and drifts away from the radio.
+
+## Open question: does SDR-Control update the Quad's screen?
+
+The owner saw the Quad's screen update with the current frequency while using SDR-Control (DL8MRE). Lynn's manual and Marcus's docs say nothing about this, so it's probably an undocumented message from SDR-Control to the controller.
+
+**Plan:** capture it with MIDI Monitor (snoize.com), using "Spy on output to destinations", with the Quad on **USB** (SDR-Control's Bluetooth link bypasses CoreMIDI). Then add the same messages to the bridge so it sends the frequency (and anything else) back to the Quad.
+
+If it turns out there's no such message, the fallback idea is a **Flex API emulator**. The Quad's two-way Flex mode (Dashboard, TCP port 4992, radio IP set on the device) would connect to the Mac, which translates to CI-V. That needs Lynn's separate Flex-mode manual.
+
+## Layout
+
+```
+Package.swift                    executable target "ctr2bridge", macOS 13+
+Sources/CTR2Bridge/
+  main.swift       CLI: monitor | ports | run <config> [-v]
+  MIDIInput.swift  CoreMIDI, all sources, UMP MIDI 1.0 parsing, reconnects on setup change
+  Engine.swift     controller events → radio actions; state cache; tune coalescing (25 ms); PTT safety
+  Config.swift     Codable config; EncoderMode (Quad types + generic); Action enum
+  Radio.swift      RadioLink protocol, RadioMode/Level/RadioFunction with CI-V codes
+  CIV.swift        CI-V framing/BCD + CIVSerialLink (termios, DispatchSource read)
+  Rigctld.swift    alternative link via Hamlib rigctld (subset of features)
+  Log.swift
+config.example.json              matches the recommended Quad layout in README
+tools/configurator.html          visual configurator (also published as a claude.ai artifact)
+```
+
+## Next steps (as of 2026-12-09)
+
+1. **Test against the radio.** `cp config.example.json ~/ctr2.json`, set `link.port` to USB (B) from `ctr2bridge ports`, confirm the CI-V address on the radio, then `.build/debug/ctr2bridge run ~/ctr2.json -v`. Check VFO, volume, RIT, XIT. Test PTT last, into a dummy load or at low power.
+2. Optional layout tweaks: set Knob A (dial 101) to WheelA on the Quad so volume doesn't jump; map the Quad's buttons; decide whether to use CC 112 (Zoom).
+3. **Phase 2:** generate `.ctr2` settings files from the bridge config. Export the Quad's current settings first, as a backup and to confirm the format.
+4. **Later:** CW keying from the Quad's paddle and key ports, sent as CI-V commands (never DTR/RTS), with PTT-style safeguards.
+
+Reference material (firmware v3.00.00, manuals, Lynn's sample `.ctr2` and `.map` files) came from Lynovation's `CTR2-Dial_v30000` download. It isn't in this repo.
+
+## Ideas for later
+
+- A SwiftUI menu-bar app around the engine, with a native version of the configurator that writes the config directly.
+- Send display updates back to the Quad (see the open question above).
+- The configurator could generate a `.CTR2` settings file for import. The format is unknown, so export one from the Quad first to learn it.

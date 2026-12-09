@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CTR2-Quad Configurator</title>
+<meta name="claude:search" content="A visual configurator for a four-knob CTR2-Quad radio controller driving an Icom IC-7300 MK2 through the CTR2Bridge Mac app. Click a knob, switch, ring or the touchscreen on a drawing of the controller and choose what each turn or press does. It works out the dial and button numbers, labels and types, then produces the bridge's config.json and a setup sheet for the controller. Similar to a MIDI mapping editor or a control-surface programmer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a precise workbench tool, calm and exact.
+   IDEA: the controller's own programming panel: the device on the bench, an inspector beside it.
+   PICTURE: a large top-down drawing of the Quad; every knob, switch, the ring and the screen are clickable.
+   COLOUR/TYPE: device black, Lynovation orange accent, the Quad's blue screen; Space Grotesk + Inter.
+   LAYOUT: device left, inspector right; settings and generated outputs in bands below. */
+:root{color-scheme:light dark;--bg:light-dark(#eceef1,#0d0e10);--panel:light-dark(#ffffff,#17191c);--ink:light-dark(#121316,#eceef1);--mute:light-dark(#5b6068,#9aa0a8);--line:light-dark(#d9dce1,#2a2d32);--or:#f2731c;--orInk:light-dark(#b9500a,#ff9a4d);--blue:#1f56d6;--dev:#18191b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.1;margin:0;text-wrap:balance}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header.band{padding-bottom:0}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(30px,4vw,44px)}
+.lede{color:var(--mute);margin:8px 0 0;max-width:64ch}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:500}
+.btn:hover{border-color:var(--or)}.btn.pri{background:var(--or);border-color:var(--or);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+</style>
+<header class="band"><div class="wrap top">
+  <div>
+    <h1>Program your CTR2-Quad</h1>
+    <p class="lede">Click any knob, switch, the gray ring or the screen, then choose what it does on the IC-7300 MK2. Numbers, labels and types are worked out for you.</p>
+  </div>
+  <div class="tools">
+    <button class="btn" id="undo" disabled>Undo</button>
+    <button class="btn" id="preset">Recommended layout</button>
+    <button class="btn" id="clear">Clear all</button>
+  </div>
+</div></header>
+
+<style>
+.bench{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:start}
+.dev{background:radial-gradient(circle at 40% 30%,light-dark(#fff,#1d2024),transparent 70%);border-radius:24px}
+#quad{width:100%;height:auto;display:block;max-height:78vh}
+.hit{cursor:pointer}.hit:focus{outline:none}
+.hit .sel{opacity:0;transition:opacity .15s}.hit.on .sel,.hit:focus-visible .sel{opacity:1}
+.hit:hover .sel{opacity:.55}
+.cap{font:600 13px "Space Grotesk",sans-serif;fill:#c9ccd1}.cap.o{fill:#ff9a4d}
+.insp{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;position:sticky;top:16px}
+.insp h2{font-size:28px}.insp .sub{color:var(--mute);margin:4px 0 18px}
+.slot{border-top:1px solid var(--line);padding:14px 0;display:grid;gap:8px}
+.slot>label{font-weight:600}
+.slot select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px;width:100%}
+.meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--mute);font-size:14px}
+.chip{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:2px 10px;white-space:nowrap}
+.meta input{width:9.5em;min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 8px;font-size:16px}
+.note{font-size:14px;color:var(--mute);margin:0}
+.warn{color:var(--orInk)}
+.hint{display:none}
+@media(max-width:860px){.bench{grid-template-columns:minmax(0,1fr)}.insp{position:static}}
+</style>
+<section class="band"><div class="wrap bench">
+  <div class="dev">
+    <svg id="quad" viewBox="0 0 560 540" role="group" aria-label="CTR2-Quad controller, top view">
+      <defs>
+        <radialGradient id="knob" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#4a4d52"/><stop offset=".6" stop-color="#1c1d20"/><stop offset="1" stop-color="#0b0b0c"/></radialGradient>
+        <radialGradient id="alu" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#3b3e43"/><stop offset=".7" stop-color="#141517"/><stop offset="1" stop-color="#050506"/></radialGradient>
+        <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#25272a"/><stop offset="1" stop-color="#121314"/></linearGradient>
+        <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-opacity=".35"/></filter>
+      </defs>
+      <rect x="30" y="20" width="500" height="490" rx="84" fill="url(#body)" filter="url(#sh)"/>
+      <rect x="34" y="24" width="492" height="482" rx="80" fill="none" stroke="#3a3c40" stroke-width="2"/>
+      <text x="280" y="498" text-anchor="middle" class="cap" style="font-size:15px;letter-spacing:.12em;fill:#6d7076">CTR2-QUAD</text>
+
+      <!-- M5Dial: ring + screen -->
+      <g class="hit" data-id="ring" tabindex="0" role="button" aria-label="Gray ring">
+        <circle cx="190" cy="175" r="121" fill="var(--or)"/>
+        <circle cx="190" cy="175" r="106" fill="#5d6066"/>
+        <circle cx="190" cy="175" r="106" fill="none" stroke="#7a7e85" stroke-width="12" stroke-dasharray="3 9"/>
+        <circle class="sel" cx="190" cy="175" r="106" fill="none" stroke="#fff" stroke-width="5"/>
+      </g>
+      <circle cx="190" cy="175" r="94" fill="#050505"/>
+      <g class="hit" data-id="screen" tabindex="0" role="button" aria-label="Touchscreen buttons">
+        <circle id="scr" cx="190" cy="175" r="82" fill="var(--blue)"/>
+        <g id="scrText" font-family="Space Grotesk,sans-serif" text-anchor="middle" fill="#fff"></g>
+        <circle class="sel" cx="190" cy="175" r="82" fill="none" stroke="var(--or)" stroke-width="5"/>
+      </g>
+
+      <g id="parts"></g>
+    </svg>
+  </div>
+  <aside class="insp" id="insp" aria-live="polite"></aside>
+</div></section>
+
+<style>
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px 20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px}
+h2.sec{font-size:clamp(24px,3vw,32px);margin-bottom:6px}
+.field{display:grid;gap:6px}.field span{font-weight:600;font-size:15px}
+.field input,.field select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 12px;width:100%}
+.modes{display:flex;flex-wrap:wrap;gap:8px}
+.modes label{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.modes input{accent-color:var(--or);width:18px;height:18px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap card">
+  <h2 class="sec">Radio and bridge settings</h2>
+  <p class="note" style="margin-bottom:18px">These go into config.json. USB (B) is the second usbmodem port of the IC-7300 MK2, set to CI-V.</p>
+  <div class="grid2">
+    <label class="field"><span>USB (B) serial port</span><input id="s-port" spellcheck="false"></label>
+    <label class="field"><span>Radio CI-V address (hex)</span><input id="s-addr" spellcheck="false"></label>
+    <label class="field"><span>Baud rate</span><select id="s-baud"><option>115200</option><option>57600</option><option>38400</option><option>19200</option><option>9600</option></select></label>
+    <label class="field"><span>Tuning steps (Hz, comma separated)</span><input id="s-steps" inputmode="numeric"></label>
+    <label class="field"><span>MIDI channel from the Quad</span><select id="s-ch"></select></label>
+    <label class="field"><span>PTT->MIDI number</span><select id="s-ptt"><option>99</option><option>98</option><option>97</option><option>96</option></select></label>
+    <label class="field"><span>PTT safety timeout (seconds)</span><input id="s-tot" inputmode="numeric"></label>
+    <div class="field"><span>Modes for the Mode button</span><div class="modes" id="s-modes"></div></div>
+  </div>
+</div></section>
+
+<style>
+.outs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.outs h3{font-size:22px;margin-bottom:4px}
+.ohead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+table{width:100%;border-collapse:collapse;font-size:15px;margin-bottom:18px}
+th{text-align:left;font-weight:600;color:var(--mute);font-size:13px;border-bottom:1px solid var(--line);padding:6px 8px 6px 0}
+td{border-bottom:1px solid var(--line);padding:8px 8px 8px 0;vertical-align:top}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+h4{margin:6px 0 6px;font:600 15px "Space Grotesk",sans-serif}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:13px;line-height:1.45;max-height:620px;margin:0}
+.ok{color:var(--orInk);font-size:14px;min-height:1.4em;margin:6px 0 0}
+@media(max-width:900px){.outs{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap outs">
+  <div class="card">
+    <div class="ohead"><div><h3>Set up the Quad</h3><p class="note">Enter these on the controller in MIDI mode.</p></div><button class="btn" id="copySheet">Copy sheet</button></div>
+    <div id="sheet"></div>
+  </div>
+  <div class="card">
+    <div class="ohead"><div><h3>config.json</h3><p class="note">Save as ~/ctr2.json, then run ctr2bridge run ~/ctr2.json</p></div><button class="btn pri" id="copyJson">Copy config</button></div>
+    <pre id="json"></pre>
+    <p class="ok" id="copied"></p>
+  </div>
+</div></section>
+
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script>
+{
+// ---------- vocabulary ----------
+const ACT = {
+  tune:['VFO','Tuning','knob','Main tuning in the current step'],
+  rit:['RIT','Tuning','knob','RIT offset; SliderB, touch the label on the Quad to zero'],
+  afGain:['AF Gain','Levels','knob','Audio volume'],
+  rfGain:['RF Gain','Levels','knob','Receiver RF gain'],
+  rfPower:['RF Pwr','Levels','knob','Transmit power'],
+  nrLevel:['NR Lvl','Noise','knob','Noise-reduction depth'],
+  pbtInner:['PBT In','Filter','knob','Twin PBT inner'],
+  pbtOuter:['PBT Out','Filter','knob','Twin PBT outer'],
+  keySpeed:['Key Spd','CW','knob','Internal keyer speed for your paddle'],
+  cwPitch:['CW Pitch','CW','knob','CW pitch in 5 Hz steps'],
+  stepCycle:['Step','Tuning','btn','Cycle the tuning step'],
+  ritToggle:['RIT tgl','Tuning','btn','RIT on/off'],
+  ritClear:['RIT clr','Tuning','btn','Zero the RIT offset'],
+  split:['Split','Tuning','btn','Split on/off'],
+  bandUp:['Band ^','Band and mode','btn','Next band, remembers frequency'],
+  bandDown:['Band v','Band and mode','btn','Previous band'],
+  modeCycle:['Mode','Band and mode','btn','Cycle the chosen modes'],
+  filterCycle:['Filter','Filter','btn','FIL1 > FIL2 > FIL3'],
+  pbtReset:['PBT ctr','Filter','btn','Centre both PBT controls'],
+  noiseReduction:['NR tgl','Noise','btn','NR on/off'],
+  noiseBlanker:['NB tgl','Noise','btn','NB on/off'],
+  preampCycle:['Preamp','Front end','btn','Off > P.AMP1 > P.AMP2'],
+  agcCycle:['AGC','Front end','btn','FAST > MID > SLOW'],
+  atuTune:['ATU','Transmit','btn','Start an ATU tune'],
+  pttToggle:['PTT tgl','Transmit','btn','Press to transmit, press again to receive'],
+  ptt:['PTT','Transmit','ptt','Hold to transmit (also enables the Key/PTT jack RING)']
+};
+const SLOT = {turn:['Turn','dial'],push:['Push and turn','dial'],short:['Short press','btn'],long:['Long press','btn']};
+for(let i=1;i<=6;i++) SLOT['b'+i]=['Screen button '+i,'btn'];
+const CTRL = [
+  {id:'D',name:'Knob D',sub:'Large smooth knob, usually the VFO',slots:['turn','push','short','long'],x:390,y:378,r:80,big:1},
+  {id:'A',name:'Knob A',sub:'Detent knob with push switch',slots:['turn','push','short','long'],x:190,y:410,r:34},
+  {id:'B',name:'Knob B',sub:'Detent knob with push switch',slots:['turn','push','short','long'],x:440,y:92,r:32},
+  {id:'C',name:'Knob C',sub:'Detent knob with push switch',slots:['turn','push','short','long'],x:452,y:228,r:32},
+  {id:'SW1',name:'Switch 1',sub:'Can be the PTT switch; also wired to the Key/PTT jack RING',slots:['short','long'],x:82,y:322,r:22,sw:1},
+  {id:'SW2',name:'Switch 2',sub:'Pushbutton with short and long press',slots:['short','long'],x:82,y:404,r:22,sw:1},
+  {id:'ring',name:'Gray ring',sub:'Detent ring around the screen, 12 clicks per turn',slots:['turn']},
+  {id:'screen',name:'Touchscreen buttons',sub:'Page 1 of the Buttons menu',slots:['b1','b2','b3','b4','b5','b6']}
+];
+const MODES=['CW','USB','LSB','AM','FM','RTTY','CW-R','RTTY-R'];
+const RECOMMENDED = {
+  map:{D:{turn:'tune',push:'rit',short:'stepCycle',long:'ritClear'},A:{turn:'afGain',push:'rfGain',short:'noiseReduction',long:'noiseBlanker'},
+       B:{turn:'pbtInner',push:'pbtOuter',short:'pbtReset',long:'filterCycle'},C:{turn:'nrLevel',push:'rfPower',short:'modeCycle',long:'agcCycle'},
+       SW1:{short:'ptt'},SW2:{short:'bandUp',long:'bandDown'},ring:{turn:'keySpeed'},
+       screen:{b1:'atuTune',b2:'split',b3:'preampCycle',b4:'ritToggle',b5:'bandDown',b6:'bandUp'}},
+  labels:{},
+  set:{port:'/dev/cu.usbmodem-REPLACE-WITH-USB-B',addr:'B6',baud:'115200',steps:'10, 50, 100, 500, 1000, 5000',ch:'1',ptt:'99',tot:'180',modes:['CW','USB','LSB']}
+};
+const clone=o=>JSON.parse(JSON.stringify(o));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S, sel='D', hist=[];
+try{S=JSON.parse(localStorage.getItem('ctr2cfg-v1'))}catch(e){}
+if(!S||!S.map) S=clone(RECOMMENDED);
+const save=()=>{try{localStorage.setItem('ctr2cfg-v1',JSON.stringify(S))}catch(e){}};
+const change=fn=>{hist.push(JSON.stringify(S));if(hist.length>60)hist.shift();fn();save();render()};
+const label=a=>(S.labels[a]??ACT[a][0]).slice(0,8);
+const isPTT=(id)=>id.startsWith('SW')&&S.map[id]?.short==='ptt';
+
+// ---------- numbering, as the Quad does it ----------
+function alloc(){
+  const dial=new Map(), btn=new Map(), where={};
+  const note=(a,txt)=>{(where[a]??=[]).push(txt)};
+  let d=100;
+  for(const c of CTRL) for(const s of c.slots){
+    const a=S.map[c.id]?.[s]; if(!a||SLOT[s][1]!=='dial') continue;
+    if(!dial.has(a)) dial.set(a,d++); note(a,c.name+' '+SLOT[s][0].toLowerCase());
+  }
+  for(let i=1;i<=6;i++){const a=S.map.screen?.['b'+i]; if(a){ if(!btn.has(a)) btn.set(a,i); note(a,'Screen button '+i);} }
+  let b=7;
+  for(const c of CTRL){ if(c.id==='screen') continue; for(const s of c.slots){
+    const a=S.map[c.id]?.[s]; if(!a||SLOT[s][1]!=='btn'||a==='ptt') continue;
+    if(!btn.has(a)) btn.set(a,b++); note(a,c.name+' '+SLOT[s][0].toLowerCase());
+  }}
+  return {dial,btn,where};
+}
+const typeOf=a=>a==='rit'?'SliderB':'WheelA';
+
+// ---------- device drawing ----------
+const parts=document.getElementById('parts');
+function drawParts(){
+  const N=alloc(); let h='';
+  for(const c of CTRL){ if(!c.x) continue;
+    const m=S.map[c.id]||{}, on=sel===c.id?' on':'';
+    const cap1=c.sw?(isPTT(c.id)?'PTT':(m.short?label(m.short):'—')):(m.turn?label(m.turn):'—');
+    const cap2=c.sw?(!isPTT(c.id)&&m.long?label(m.long):''):(m.push?'+ '+label(m.push):'');
+    h+=`<g class="hit${on}" data-id="${c.id}" tabindex="0" role="button" aria-label="${esc(c.name)}">`;
+    if(c.sw){
+      h+=`<circle cx="${c.x}" cy="${c.y}" r="${c.r+6}" fill="#0c0d0e"/><circle cx="${c.x}" cy="${c.y}" r="${c.r}" fill="url(#knob)"/>`;
+      h+=`<text x="${c.x+36}" y="${c.y+5}" class="cap" style="font-size:16px">${c.id==='SW1'?'1':'2'}</text>`;
+    }else{
+      h+=`<circle cx="${c.x}" cy="${c.y+4}" r="${c.r+4}" fill="#000" opacity=".45"/>`;
+      h+=`<circle cx="${c.x}" cy="${c.y}" r="${c.r}" fill="url(#${c.big?'alu':'knob'})"/>`;
+      h+=`<circle cx="${c.x}" cy="${c.y}" r="${c.r-3}" fill="none" stroke="#2c2e32" stroke-width="5" stroke-dasharray="2 4"/>`;
+      if(c.big) h+=`<circle cx="${c.x+22}" cy="${c.y-24}" r="11" fill="#060607" stroke="#2a2c30"/>`;
+      else h+=`<circle cx="${c.x}" cy="${c.y}" r="${c.r*.55}" fill="none" stroke="var(--or)" stroke-width="3"/><line x1="${c.x}" y1="${c.y-c.r*.55}" x2="${c.x}" y2="${c.y-c.r+4}" stroke="var(--or)" stroke-width="4" stroke-linecap="round"/>`;
+      h+=`<text x="${c.x+c.r+10}" y="${c.y-c.r+12}" class="cap" style="font-size:16px">${c.id}</text>`;
+    }
+    h+=`<circle class="sel" cx="${c.x}" cy="${c.y}" r="${c.r+9}" fill="none" stroke="var(--or)" stroke-width="4"/>`;
+    const ty=c.y+c.r+(c.big?20:22);
+    h+=`<text x="${c.x}" y="${ty}" text-anchor="middle" class="cap o">${esc(cap1)}</text>`;
+    if(cap2) h+=`<text x="${c.x}" y="${ty+16}" text-anchor="middle" class="cap">${esc(cap2)}</text>`;
+    h+=`</g>`;
+  }
+  // Key/PTT jack on the front edge
+  const pj=S.map.SW1?.short==='ptt';
+  h+=`<g class="hit${sel==='jack'?' on':''}" data-id="jack" tabindex="0" role="button" aria-label="Key and PTT jack">
+    <rect x="236" y="508" width="70" height="22" rx="6" fill="#0c0d0e"/><circle cx="271" cy="519" r="6" fill="#333"/>
+    <rect class="sel" x="232" y="504" width="78" height="30" rx="8" fill="none" stroke="var(--or)" stroke-width="3"/>
+    <text x="320" y="524" class="cap" style="fill:var(--mute)">KEY/PTT ${pj?'· PTT on RING':''}</text></g>`;
+  parts.innerHTML=h;
+  // ring caption
+  const r=S.map.ring?.turn;
+  document.querySelector('[data-id=ring]').classList.toggle('on',sel==='ring');
+  document.querySelector('[data-id=screen]').classList.toggle('on',sel==='screen');
+  drawScreen(N);
+}
+function drawScreen(N){
+  const g=document.getElementById('scrText'); let h='';
+  const c=CTRL.find(x=>x.id===sel);
+  if(sel==='screen'){
+    h+=`<text x="190" y="118" font-size="13" font-weight="600">BTN MNU</text>`;
+    for(let i=0;i<6;i++){const a=S.map.screen?.['b'+(i+1)];
+      const x=i<3?150:230, y=145+(i%3)*30;
+      h+=`<rect x="${x-38}" y="${y-17}" width="76" height="26" rx="5" fill="#0f3fa8" stroke="#6f95ff" stroke-width="1"/>`;
+      h+=`<text x="${x}" y="${y+1}" font-size="13" font-weight="600">${esc(a?label(a):'')}</text>`;}
+    h+=`<text x="190" y="246" font-size="12" opacity=".8">&lt; 1 &gt;</text>`;
+  }else{
+    let a=null;
+    if(c&&c.slots.includes('turn')) a=S.map[c.id]?.turn;
+    if(sel==='ring') a=S.map.ring?.turn;
+    if(c&&c.sw) a=isPTT(c.id)?'ptt':S.map[c.id]?.short;
+    if(sel==='jack') a=S.map.SW1?.short==='ptt'?'ptt':null;
+    if(a==='ptt'){h+=`<text x="190" y="140" font-size="14" font-weight="600">PTT</text><text x="190" y="185" font-size="26" font-weight="700">Touch to</text><text x="190" y="214" font-size="26" font-weight="700">PTT</text>`;}
+    else if(a&&ACT[a][2]==='knob'){h+=`<text x="190" y="128" font-size="14" font-weight="600">DIAL</text><text x="190" y="160" font-size="20">${N.dial.get(a)}</text><text x="190" y="196" font-size="30" font-weight="700">${esc(label(a))}</text><text x="190" y="224" font-size="16">&lt;${typeOf(a)==='SliderB'?'B':'A'}&gt;</text>`;}
+    else if(a){h+=`<text x="190" y="140" font-size="14" font-weight="600">BUTTON ${N.btn.get(a)??''}</text><text x="190" y="190" font-size="30" font-weight="700">${esc(label(a))}</text>`;}
+    else h+=`<text x="190" y="170" font-size="18" font-weight="600">Not assigned</text><text x="190" y="196" font-size="13" opacity=".8">pick a function</text>`;
+  }
+  g.innerHTML=h;
+}
+
+// ---------- inspector ----------
+const insp=document.getElementById('insp');
+function options(kind,cur,allowPTT){
+  const groups={};
+  for(const [k,v] of Object.entries(ACT)){ if(v[2]==='ptt'&&!allowPTT) continue; if(v[2]!=='ptt'&&v[2]!==kind) continue; (groups[v[1]]??=[]).push(k); }
+  let h=`<option value="">— Nothing —</option>`;
+  for(const [g,ks] of Object.entries(groups)) h+=`<optgroup label="${g}">`+ks.map(k=>`<option value="${k}"${k===cur?' selected':''}>${esc(ACT[k][0])} · ${esc(ACT[k][3])}</option>`).join('')+`</optgroup>`;
+  return h;
+}
+function drawInsp(){
+  const N=alloc();
+  if(sel==='jack'){
+    const on=S.map.SW1?.short==='ptt';
+    insp.innerHTML=`<h2>Key/PTT jack</h2><p class="sub">3.5 mm stereo input. TIP = straight key (not used here), RING = PTT.</p>
+      <p class="note">${on?'PTT is on: a footswitch between RING and SHIELD keys the radio through the bridge, the same as Switch 1.':'<span class="warn">PTT on this jack needs Switch 1 set to PTT.</span>'}</p>
+      <div class="slot"><button class="btn${on?'':' pri'}" id="pttJack">${on?'Turn PTT off':'Use Switch 1 + jack for PTT'}</button></div>
+      <p class="note">Never connect this jack to the radio: it is an input only.</p>`;
+    document.getElementById('pttJack').onclick=()=>change(()=>{S.map.SW1=on?{}:{short:'ptt'}});
+    return;
+  }
+  const c=CTRL.find(x=>x.id===sel);
+  let h=`<h2>${esc(c.name)}</h2><p class="sub">${esc(c.sub)}</p>`;
+  const pttHere=c.sw&&isPTT(c.id);
+  for(const s of c.slots){
+    const kind=SLOT[s][1], cur=S.map[c.id]?.[s]||'';
+    const dis=pttHere&&s==='long';
+    h+=`<div class="slot"><label for="sl-${s}">${SLOT[s][0]}</label><select id="sl-${s}" data-slot="${s}"${dis?' disabled':''}>${options(kind==='dial'?'knob':'btn',dis?'':cur,c.sw&&s==='short')}</select>`;
+    if(cur&&!dis){
+      const n=cur==='ptt'?`MIDI ${S.set.ptt}`:(kind==='dial'?`Dial ${N.dial.get(cur)}`:`Button ${N.btn.get(cur)}`);
+      h+=`<div class="meta"><span class="chip">${n}</span>${kind==='dial'?`<span class="chip">${typeOf(cur)}</span>`:''}${cur!=='ptt'?`<input aria-label="Label shown on the Quad" maxlength="8" data-lab="${cur}" value="${esc(label(cur))}">`:''}</div>`;
+      if((N.where[cur]||[]).length>1) h+=`<p class="note">Shared with ${esc(N.where[cur].filter(w=>!w.startsWith(c.name)).join(', ')||'another slot')}</p>`;
+    }
+    if(dis) h+=`<p class="note">Not available while this switch is PTT.</p>`;
+    h+=`</div>`;
+  }
+  insp.innerHTML=h;
+  insp.querySelectorAll('select').forEach(el=>el.onchange=()=>change(()=>{
+    const m=(S.map[c.id]??={}); m[el.dataset.slot]=el.value; if(el.value==='ptt') delete m.long; if(!el.value) delete m[el.dataset.slot];
+  }));
+  insp.querySelectorAll('input[data-lab]').forEach(el=>el.onchange=()=>change(()=>{S.labels[el.dataset.lab]=el.value.slice(0,8)}));
+}
+
+// ---------- outputs ----------
+function build(){
+  const N=alloc(), st=S.set, ch=+st.ch||1, ctrls=[];
+  const steps=st.steps.split(/[^0-9]+/).map(Number).filter(n=>n>0);
+  for(const [a,n] of N.dial) ctrls.push({name:`Dial ${n} ${label(a)}`,midi:{type:'cc',channel:ch,number:n},action:a,encoder:typeOf(a)});
+  for(const [a,n] of [...N.btn].sort((x,y)=>x[1]-y[1])) ctrls.push({name:`Button ${n} ${label(a)}`,midi:{type:'note',channel:ch,number:n},action:a});
+  const anyPTT=Object.values(S.map).some(m=>m&&m.short==='ptt');
+  if(anyPTT) ctrls.push({name:'PTT (SW1, Key/PTT jack, PTT page)',midi:{type:'note',channel:ch,number:+st.ptt},action:'ptt'});
+  const cfg={midiSource:'CTR2',link:{type:'civ-serial',port:st.port,baud:+st.baud,radioAddress:st.addr,controllerAddress:'E0'},
+    tuningSteps:steps.length?steps:[100],snapToStep:true,levelStep:3,ritStep:10,pttTimeoutSeconds:+st.tot||180,pollSeconds:1,
+    modes:st.modes.length?st.modes:['CW'],bands:BANDS,controls:ctrls};
+  document.getElementById('json').textContent=JSON.stringify(cfg,null,2);
+
+  // setup sheet
+  let h='<h4>1. Dial controls (Settings > Edit Dial Setting)</h4><table class="stack"><thead><tr><th>Dial</th><th>Label</th><th>Type</th><th>Used by</th></tr></thead><tbody>';
+  for(const [a,n] of N.dial) h+=`<tr><td class="n">${n}</td><td>${esc(label(a))}</td><td>${typeOf(a)}</td><td>${esc(N.where[a].join(', '))}</td></tr>`;
+  if(!N.dial.size) h+='<tr><td colspan="4">None yet</td></tr>';
+  h+='</tbody></table><h4>2. Buttons (Settings > Edit Btn Label)</h4><table class="stack"><thead><tr><th>Button</th><th>Label</th><th>Used by</th></tr></thead><tbody>';
+  for(const [a,n] of [...N.btn].sort((x,y)=>x[1]-y[1])) h+=`<tr><td class="n">${n}</td><td>${esc(label(a))}</td><td>${esc(N.where[a].join(', '))}</td></tr>`;
+  if(!N.btn.size) h+='<tr><td colspan="3">None yet</td></tr>';
+  h+='</tbody></table><h4>3. Controls menu</h4><table class="stack"><thead><tr><th>Control</th><th>Turn / short</th><th>Push+turn / long</th></tr></thead><tbody>';
+  const nm=(a,k)=>!a?'':(a==='ptt'?'PTT':(k==='dial'?`Dial ${N.dial.get(a)} ${label(a)}`:`${label(a)} (btn ${N.btn.get(a)})`));
+  for(const c of CTRL){ if(!c.x) continue; const m=S.map[c.id]||{};
+    if(c.sw) h+=`<tr><td>${c.name}</td><td>${esc(isPTT(c.id)?'PTT (Settings > '+c.id+' Setup)':nm(m.short,'btn'))}</td><td>${esc(isPTT(c.id)?'':nm(m.long,'btn'))}</td></tr>`;
+    else h+=`<tr><td>${c.name}</td><td>${esc(nm(m.turn,'dial'))}${m.short?'<br>'+esc(nm(m.short,'btn')):''}</td><td>${esc(nm(m.push,'dial'))}${m.long?'<br>'+esc(nm(m.long,'btn')):''}</td></tr>`;
+  }
+  h+='</tbody></table><h4>4. Settings menu</h4><table class="stack"><thead><tr><th>Setting</th><th>Value</th></tr></thead><tbody>';
+  h+=`<tr><td>Mode</td><td>MIDI (Settings, last page)</td></tr>`;
+  if(S.map.ring?.turn) h+=`<tr><td>Ring</td><td>Selected Dial Control: ${N.dial.get(S.map.ring.turn)} ${esc(label(S.map.ring.turn))}</td></tr>`;
+  if(anyPTT) h+=`<tr><td>PTT->MIDI</td><td>${esc(st.ptt)}</td></tr>`;
+  h+=`<tr><td># Buttons</td><td>${Math.max(6,Math.ceil(Math.max(6,...N.btn.values())/6)*6)}</td></tr></tbody></table>`;
+  document.getElementById('sheet').innerHTML=h;
+}
+const BANDS=[["160m",1810000,2000000,1836000],["80m",3500000,3800000,3560000],["60m",5258500,5406500,5262000],["40m",7000000,7200000,7030000],["30m",10100000,10150000,10116000],["20m",14000000,14350000,14060000],["17m",18068000,18168000,18086000],["15m",21000000,21450000,21060000],["12m",24890000,24990000,24906000],["10m",28000000,29700000,28060000],["6m",50000000,52000000,50090000]].map(([name,low,high,start])=>({name,low,high,start}));
+
+// ---------- settings form ----------
+const chSel=document.getElementById('s-ch'); chSel.innerHTML=Array.from({length:16},(_,i)=>`<option>${i+1}</option>`).join('');
+document.getElementById('s-modes').innerHTML=MODES.map(m=>`<label><input type="checkbox" value="${m}">${m}</label>`).join('');
+const F={port:'s-port',addr:'s-addr',baud:'s-baud',steps:'s-steps',ch:'s-ch',ptt:'s-ptt',tot:'s-tot'};
+function fillSettings(){
+  for(const [k,id] of Object.entries(F)) document.getElementById(id).value=S.set[k];
+  document.querySelectorAll('#s-modes input').forEach(i=>i.checked=S.set.modes.includes(i.value));
+}
+for(const [k,id] of Object.entries(F)) document.getElementById(id).addEventListener('change',e=>change(()=>{S.set[k]=e.target.value.trim()}));
+document.getElementById('s-modes').addEventListener('change',()=>change(()=>{S.set.modes=[...document.querySelectorAll('#s-modes input:checked')].map(i=>i.value)}));
+
+// ---------- wiring ----------
+function render(){drawParts();drawInsp();build();fillSettings();document.getElementById('undo').disabled=!hist.length}
+document.getElementById('quad').addEventListener('click',e=>{const g=e.target.closest('.hit');if(g){sel=g.dataset.id;render()}});
+document.getElementById('quad').addEventListener('keydown',e=>{const g=e.target.closest('.hit');if(g&&(e.key==='Enter'||e.key===' ')){e.preventDefault();sel=g.dataset.id;render();insp.querySelector('select,button')?.focus()}});
+document.getElementById('undo').onclick=()=>{if(!hist.length)return;S=JSON.parse(hist.pop());save();render()};
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='z'&&!e.target.closest('input,select')){e.preventDefault();document.getElementById('undo').click()}});
+document.getElementById('preset').onclick=()=>change(()=>{const set=S.set;S=clone(RECOMMENDED);S.set=set});
+document.getElementById('clear').onclick=()=>change(()=>{S.map={};S.labels={}});
+const msg=t=>{const p=document.getElementById('copied');p.textContent=t;setTimeout(()=>p.textContent='',2500)};
+async function copy(text,what){try{await navigator.clipboard.writeText(text);msg(what+' copied')}catch(e){msg('Copy was blocked: select the text and copy it by hand')}}
+document.getElementById('copyJson').onclick=()=>copy(document.getElementById('json').textContent,'config.json');
+document.getElementById('copySheet').onclick=()=>copy(document.getElementById('sheet').innerText,'Setup sheet');
+render();
+}
+</script>
+</body>
+</html>
