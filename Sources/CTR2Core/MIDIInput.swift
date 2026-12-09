@@ -1,17 +1,17 @@
 import CoreMIDI
 import Foundation
 
-struct MIDIEvent {
-    enum Kind { case cc, noteOn, noteOff }
-    var source: String
-    var kind: Kind
-    var channel: Int   // 1...16
-    var number: Int
-    var value: Int     // CC value or note velocity
+public struct MIDIEvent {
+    public enum Kind { case cc, noteOn, noteOff }
+    public var source: String
+    public var kind: Kind
+    public var channel: Int   // 1...16
+    public var number: Int
+    public var value: Int     // CC value or note velocity
 }
 
 /// Listens to every CoreMIDI source (USB and paired Bluetooth MIDI devices) and reconnects when devices come and go.
-final class MIDIInput {
+public final class MIDIInput {
     private var client = MIDIClientRef()
     private var port = MIDIPortRef()
     private var connected: [MIDIEndpointRef: String] = [:]
@@ -20,15 +20,15 @@ final class MIDIInput {
     private let handler: (MIDIEvent) -> Void
     private let queue = DispatchQueue(label: "midi")
     /// Called when MIDI devices are added or removed.
-    var onSetupChanged: (() -> Void)?
+    public var onSetupChanged: (() -> Void)?
 
-    init(sourceFilter: String?, handler: @escaping (MIDIEvent) -> Void) {
+    public init(sourceFilter: String?, handler: @escaping (MIDIEvent) -> Void) {
         let f = sourceFilter?.trimmingCharacters(in: .whitespaces)
         self.filter = (f?.isEmpty ?? true) ? nil : f
         self.handler = handler
     }
 
-    func start() throws {
+    public func start() throws {
         var status = MIDIClientCreateWithBlock("CTR2Bridge" as CFString, &client) { [weak self] note in
             if note.pointee.messageID == .msgSetupChanged {
                 self?.onSetupChanged?()

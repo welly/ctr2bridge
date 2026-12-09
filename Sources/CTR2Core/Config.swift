@@ -89,7 +89,7 @@ struct LinkConfig: Codable {
     var tcpPort: Int?
 }
 
-struct Config: Codable {
+public struct Config: Codable {
     /// Only use MIDI sources whose name contains this (case-insensitive). Empty or missing = all sources.
     var midiSource: String?
     var link: LinkConfig
@@ -110,7 +110,7 @@ struct Config: Codable {
     var pttTimeoutSeconds: Double?
     var controls: [ControlMapping]
 
-    static func load(path: String) throws -> Config {
+    public static func load(path: String) throws -> Config {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         let data = try Data(contentsOf: url)
         return try JSONDecoder().decode(Config.self, from: data)

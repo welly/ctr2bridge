@@ -1,6 +1,6 @@
 # Plan: data-driven CI-V command catalogue
 
-Status: planned, 2026-12-09. Not started.
+Status: step 1 done (2026-12-09: CTR2Core library, Bridge entry point, 19 tests). Next: step 2.
 
 ## Why
 

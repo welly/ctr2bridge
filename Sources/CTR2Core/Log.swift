@@ -1,7 +1,7 @@
 import Foundation
 
-enum Log {
-    static var verbose = false
+public enum Log {
+    public static var verbose = false
 
     private static let formatter: DateFormatter = {
         let f = DateFormatter()
@@ -10,16 +10,16 @@ enum Log {
     }()
     private static let lock = NSLock()
 
-    static func info(_ message: @autoclosure () -> String) {
+    public static func info(_ message: @autoclosure () -> String) {
         write(message())
     }
 
-    static func debug(_ message: @autoclosure () -> String) {
+    public static func debug(_ message: @autoclosure () -> String) {
         guard verbose else { return }
         write(message())
     }
 
-    static func error(_ message: @autoclosure () -> String) {
+    public static func error(_ message: @autoclosure () -> String) {
         write("ERROR: " + message())
     }
 

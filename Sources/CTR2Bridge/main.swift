@@ -1,4 +1,5 @@
 import Foundation
+import CTR2Core
 
 let usage = """
 ctr2bridge: use a Lynovation CTR2 controller (CTR2-Dial MIDI mode) with an Icom radio over CI-V
@@ -20,39 +21,6 @@ func onQuit(_ action: @escaping () -> Void) {
         }
         s.resume()
         signalSources.append(s)
-    }
-}
-
-/// Guesses a CTR2 Dial type from the values a control sends.
-///
-/// Checking only which values occur misreads sliders: a slider sweeping past 63 and 65 looks like WheelA.
-/// The order matters too. WheelA repeats the same value (65, 65, 65) while turning and never sends 64,
-/// whereas a slider steps through neighbouring values (65, 66, 67) and passes through 64.
-struct EncoderHistory {
-    private(set) var count = 0
-    private var values = Set<Int>()
-    private var repeats = 0
-    private var last: Int?
-
-    mutating func add(_ v: Int) {
-        if v == last { repeats += 1 }
-        last = v
-        values.insert(v)
-        count += 1
-    }
-
-    var guess: String? {
-        guard count >= 3, let lo = values.min(), let hi = values.max() else { return nil }
-        if values.isSubset(of: [1, 126]) { return values.count == 2 ? "WheelB" : nil }
-        let repeatRatio = Double(repeats) / Double(count - 1)
-        let slider = values.contains(64) || hi - lo > 24 || (count >= 4 && repeatRatio < 0.15)
-        if slider {
-            return lo < 64 && hi > 64
-                ? "a slider centred on 64 (SliderB), or SliderA"
-                : "a slider (SliderA), or SliderB"
-        }
-        if lo >= 40 && hi <= 88 { return "WheelA" }
-        return nil
     }
 }
 
@@ -93,36 +61,22 @@ func listPorts() {
 }
 
 func run(configPath: String) {
-    let cfg: Config
-    do { cfg = try Config.load(path: configPath) } catch {
-        Log.error("Could not read \(configPath): \(error)"); exit(1)
-    }
-
-    let link: RadioLink
-    switch cfg.link.type {
-    case .civSerial:
-        guard let port = cfg.link.port else { Log.error("link.port is required for civ-serial"); exit(1) }
-        link = CIVSerialLink(port: port,
-                             baud: cfg.link.baud ?? 115200,
-                             radioAddress: parseHexByte(cfg.link.radioAddress, default: 0xB6),
-                             controllerAddress: parseHexByte(cfg.link.controllerAddress, default: 0xE0))
-    case .rigctld:
-        link = RigctldLink(host: cfg.link.host ?? "127.0.0.1", port: cfg.link.tcpPort ?? 4532)
-    }
-
-    let engine = Engine(config: cfg, link: link)
-    let input = MIDIInput(sourceFilter: cfg.midiSource) { engine.handle($0) }
-    input.onSetupChanged = { engine.midiSetupChanged() }
-
+    let bridge: Bridge
     do {
-        try engine.start()
-        try input.start()
+        bridge = try Bridge(config: try Config.load(path: configPath))
+    } catch let error as DecodingError {
+        Log.error("Could not read \(configPath): \(error)"); exit(1)
+    } catch {
+        Log.error("\(configPath): \(error.localizedDescription)"); exit(1)
+    }
+    do {
+        try bridge.start()
     } catch {
         Log.error(error.localizedDescription); exit(1)
     }
-    onQuit { engine.shutdown() }
-    Log.info("Running. \(cfg.controls.count) controls mapped. Ctrl-C to quit.")
-    withExtendedLifetime((engine, input, link)) { dispatchMain() }
+    onQuit { bridge.shutdown() }
+    Log.info("Running. \(bridge.controlCount) controls mapped. Ctrl-C to quit.")
+    withExtendedLifetime(bridge) { dispatchMain() }
 }
 
 var args = Array(CommandLine.arguments.dropFirst())
