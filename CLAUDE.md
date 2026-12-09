@@ -15,12 +15,19 @@ A macOS command-line app (Swift Package, CoreMIDI) that lets a **Lynovation CTR2
 - **QSO Director** controls the radio over **LAN**. Leave it alone.
 - **iDigi** uses the radio's **USB (A)** virtual COM port. Leave it alone.
 - **The bridge uses USB (B)**: the MK2's USB-C port has two virtual COM ports, and USB (B) is set to CI-V (`MENU > SET > Connectors > USB (B) Function = CI-V`). No extra cable and no REMOTE jack. The owner explicitly rejected the extra cable.
-- CI-V address: **B6h** assumed, taken from the MK2 CI-V reference guide's examples. The owner should confirm it on the radio. Baud 115200.
+- CI-V address: **B6h**, confirmed on the radio 2026-12-09. Baud 115200.
 - On macOS the radio appears as two `/dev/cu.usbmodem…` ports. USB (B) is normally the higher-numbered one.
 - The bridge **polls** the radio (frequency and mode every `pollSeconds`, the full state every 5th poll), so it doesn't depend on CI-V Transceive.
 - **CW keying is planned for later**: making the Quad's paddle and key ports work through the bridge. Not implemented yet; for now the owner's paddle plugs into the radio's KEY jack.
 - **PTT is wanted** (for a future desktop mic). It is implemented with safeguards: a timeout (`pttTimeoutSeconds`, default 180), unkey when MIDI devices change, and unkey on quit **only if the bridge keyed the radio**. Keep all of these.
 - Never assign USB SEND or USB Keying to USB (B) DTR/RTS (opening the port could key the radio). This is in the README.
+
+## Scope (owner's decision, 2026-12-09)
+
+- **A project for the owner first.** Don't try to support everything; add features as they're wanted.
+- **Icom radios only for now** (CI-V). Other manufacturers only if the project gains users, but keep the design open: radio specifics stay behind the `RadioLink` boundary and in data (a command catalogue / radio profile), not spread through the engine.
+- **The owner may reconfigure the Quad freely**, so the bridge must stay config-driven: any MIDI CC or note can map to any action. Planned: a data-driven CI-V command catalogue (command, sub-command, value kind, readback) so a new feature is a row, not new Swift code, plus a raw CI-V action as an escape hatch. Step-by-step plan: `docs/command-catalogue-plan.md`.
+- **CI-V reference:** Icom's IC-7300MK2 CI-V Reference Guide is in the owner's iCloud `Amateur Radio/Manuals/IC-7300MK2_ENG_CI-V_Reference.pdf`. Icom's download terms forbid redistributing it: never add the PDF, or its tables or text, to this (public) repo. Our own feature names plus command bytes in code are fine.
 
 ## CTR2-Quad MIDI facts (from "CTR2-Dial MIDI Mode Manual v3.00", Nov 2026)
 
