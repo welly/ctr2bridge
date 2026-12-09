@@ -1,6 +1,6 @@
 # Plan: data-driven CI-V command catalogue
 
-Status: steps 1-3 done (2026-12-09). Both links and the engine use the catalogue; actions are still the fixed `Action` list. Next: step 4.
+Status: steps 1-4 done (2026-12-09). Controls can name any catalogue feature, with `set` and `values`; the config is checked at start-up. Next: step 5 (raw CI-V action).
 
 ## Why
 

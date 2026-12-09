@@ -22,13 +22,14 @@ enum EncoderMode: String, Codable {
     case absolute
 }
 
-enum Action: String, Codable {
+/// Behaviours built into the engine: more than one radio command, local state, or safety rules.
+/// Everything else is a catalogue feature named by its id (see `ControlAction`).
+enum Action: String, Codable, CaseIterable {
     // knobs
-    case tune, afGain, rfGain, rfPower, nrLevel, pbtInner, pbtOuter, keySpeed, cwPitch, rit, xit
+    case tune, keySpeed, cwPitch, rit, xit
     // buttons
     case stepCycle, bandUp, bandDown, modeCycle, filterCycle
-    case noiseBlanker, noiseReduction, preampCycle, agcCycle
-    case pbtReset, ritToggle, ritClear, xitToggle, split, atuTune
+    case pbtReset, ritToggle, ritClear, xitToggle
     /// Transmit while held (footswitch or button). Releases on button-up.
     case ptt
     /// Press once to transmit, press again to return to receive.
@@ -36,10 +37,89 @@ enum Action: String, Codable {
 
     var isKnob: Bool {
         switch self {
-        case .tune, .afGain, .rfGain, .rfPower, .nrLevel, .pbtInner, .pbtOuter, .keySpeed, .cwPitch, .rit, .xit:
-            return true
+        case .tune, .keySpeed, .cwPitch, .rit, .xit: return true
+        default: return false
+        }
+    }
+}
+
+/// What a control does: a built-in behaviour, or a catalogue feature by id ("afGain", "agc", "attenuator"...).
+///
+/// In the config it is just a string. Built-in names win; `keySpeed` and `cwPitch` are built in so a knob moves
+/// them in WPM and 5 Hz steps.
+enum ControlAction: Codable, Equatable {
+    case builtIn(Action)
+    case feature(String)
+
+    /// Names from before the catalogue that now mean a feature.
+    static let aliases = ["preampCycle": "preamp", "agcCycle": "agc"]
+
+    init(_ name: String) {
+        if let a = Action(rawValue: name) { self = .builtIn(a) }
+        else { self = .feature(Self.aliases[name] ?? name) }
+    }
+
+    init(from decoder: Decoder) throws {
+        self.init(try decoder.singleValueContainer().decode(String.self))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(name)
+    }
+
+    var name: String {
+        switch self {
+        case .builtIn(let a): return a.rawValue
+        case .feature(let id): return id
+        }
+    }
+}
+
+/// A value written in the config for `set` or `values`: a number, or a name such as "MID" or "ON".
+enum ConfigValue: Codable, Equatable, CustomStringConvertible {
+    case number(Int)
+    case name(String)
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let n = try? c.decode(Int.self) { self = .number(n) }
+        else { self = .name(try c.decode(String.self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .number(let n): try c.encode(n)
+        case .name(let s): try c.encode(s)
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .number(let n): return "\(n)"
+        case .name(let s): return "\"\(s)\""
+        }
+    }
+
+    /// The feature's own value for this, or nil if it doesn't fit.
+    /// Choices take a name ("MID") or a position (1); toggles take "ON"/"OFF" or 1/0; levels and numbers a number.
+    func resolve(for f: CIVFeature) -> Int? {
+        switch (self, f.kind) {
+        case (.name(let s), .choice(let c)):
+            return c.firstIndex { $0.name.caseInsensitiveCompare(s) == .orderedSame }
+        case (.name(let s), .toggle):
+            switch s.uppercased() {
+            case "ON": return 1
+            case "OFF": return 0
+            default: return nil
+            }
+        case (.number(let n), .momentary):
+            return n == 0 ? 0 : nil
+        case (.number(let n), _):
+            return f.valueRange.contains(n) ? n : nil
         default:
-            return false
+            return nil
         }
     }
 }
@@ -55,8 +135,12 @@ struct MIDIMatch: Codable, Hashable {
 struct ControlMapping: Codable {
     var name: String?
     var midi: MIDIMatch
-    var action: Action
-    /// Knobs only. Default relative-twos.
+    var action: ControlAction
+    /// Buttons: set the feature to this value instead of stepping it (e.g. "FAST", "ON", 128).
+    var set: ConfigValue?
+    /// Choices and numbers: step through only these values (e.g. ["FAST", "SLOW"]).
+    var values: [ConfigValue]?
+    /// Knobs only. Default WheelA.
     var encoder: EncoderMode?
     /// Multiplier for each knob click. Default 1.
     var sensitivity: Int?

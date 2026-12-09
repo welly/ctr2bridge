@@ -64,7 +64,7 @@ Sources/CTR2Core/
   Bridge.swift     public entry point: link + engine + MIDI input for one config
   MIDIInput.swift  CoreMIDI, all sources, UMP MIDI 1.0 parsing, reconnects on setup change
   Engine.swift     controller events → radio actions; state cache by feature id; tune coalescing (25 ms); PTT safety
-  Config.swift     Codable config; EncoderMode (Quad types + generic); Action enum
+  Config.swift     Codable config; EncoderMode; ControlAction (built-in Action or catalogue feature id); ConfigValue for set/values
   Radio.swift      RadioLink protocol (set/read by catalogue id), RadioUpdate, RadioMode
   CIV.swift        CI-V framing/BCD + CIVSerialLink (termios, DispatchSource read)
   Rigctld.swift    alternative link via Hamlib rigctld (subset of features)

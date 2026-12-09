@@ -114,3 +114,137 @@ struct EngineTests {
         #expect(h.link.ptt == [true, false])
     }
 }
+
+@Suite("Engine: features named in the config")
+struct FeatureActionTests {
+    private func control(_ midi: String, _ rest: String) -> String {
+        #"{ "midi": \#(midi), \#(rest) }"#
+    }
+    private let note5 = #"{ "type": "note", "channel": 1, "number": 5 }"#
+    private let cc20 = #"{ "type": "cc", "channel": 1, "number": 20 }"#
+
+    @Test func aButtonCanSetOneChoice() throws {
+        let h = try EngineHarness(control(note5, #""action": "agc", "set": "slow""#))
+        h.press(5)
+        #expect(h.link.lastSet! == ("agc", 2))
+    }
+
+    @Test func aButtonCyclesOnlyTheListedValues() throws {
+        let h = try EngineHarness(control(note5, #""action": "agc", "values": ["FAST", "SLOW"]"#))
+        h.radioSays(.feature("agc", 0))
+        h.press(5)
+        #expect(h.link.lastSet! == ("agc", 2))
+        h.press(5)
+        #expect(h.link.lastSet! == ("agc", 0))
+        h.radioSays(.feature("agc", 1))   // MID, set on the radio: not in the list, so start again
+        h.press(5)
+        #expect(h.link.lastSet! == ("agc", 0))
+    }
+
+    @Test func aButtonCanSetALevel() throws {
+        let h = try EngineHarness(control(note5, #""action": "pbtInner", "set": 128"#))
+        h.press(5)
+        #expect(h.link.lastSet! == ("pbtInner", 128))
+    }
+
+    @Test func aButtonCanSwitchAToggleOff() throws {
+        let h = try EngineHarness(control(note5, #""action": "noiseBlanker", "set": "OFF""#))
+        h.radioSays(.feature("noiseBlanker", 1))
+        h.press(5)
+        h.press(5)
+        #expect(h.link.sets.map(\.1) == [0, 0])
+    }
+
+    @Test func aKnobStepsAChoiceAndStopsAtTheEnds() throws {
+        let h = try EngineHarness(control(cc20, #""action": "preamp", "encoder": "WheelA""#))
+        h.radioSays(.feature("preamp", 0))
+        h.cc(20, 65)
+        h.cc(20, 65)
+        h.cc(20, 65)   // already at P.AMP2: nothing sent
+        h.cc(20, 63)
+        #expect(h.link.sets.map(\.1) == [1, 2, 1])
+    }
+
+    @Test func aKnobSwitchesAToggleByDirection() throws {
+        let h = try EngineHarness(control(cc20, #""action": "noiseReduction", "encoder": "WheelA""#))
+        h.cc(20, 65)
+        h.cc(20, 66)   // already on: nothing sent
+        h.cc(20, 62)
+        #expect(h.link.sets.map(\.1) == [1, 0])
+    }
+
+    @Test func aSliderSetsALevelFromItsPosition() throws {
+        let h = try EngineHarness(control(cc20, #""action": "rfGain", "encoder": "SliderA""#))
+        h.cc(20, 127)
+        h.cc(20, 0)
+        #expect(h.link.sets.map(\.1) == [255, 0])
+    }
+
+    @Test func keySpeedStaysBuiltInAndMovesInWPM() throws {
+        let h = try EngineHarness(control(cc20, #""action": "keySpeed", "encoder": "WheelA""#))
+        h.radioSays(.feature("keySpeed", 0))   // 6 WPM
+        h.cc(20, 65)
+        #expect(h.link.lastSet! == ("keySpeed", 6))   // 7 WPM = 6/255
+    }
+}
+
+@Suite("Engine: checking controls at start-up")
+struct ControlCheckTests {
+    private func problems(_ controlJSON: String) -> String? {
+        do { _ = try EngineHarness(controlJSON); return nil }
+        catch { return error.localizedDescription }
+    }
+
+    @Test func rejectsAnUnknownAction() {
+        let p = problems(#"{ "midi": { "type": "note", "channel": 1, "number": 5 }, "action": "attenuator" }"#)
+        #expect(p?.contains("unknown action") == true)
+        #expect(p?.contains("agc") == true)   // lists what's available
+    }
+
+    @Test func rejectsAChoiceThatDoesntExist() {
+        let p = problems(#"{ "midi": { "type": "note", "channel": 1, "number": 5 }, "action": "agc", "set": "VERYSLOW" }"#)
+        #expect(p?.contains(#""FAST", "MID", "SLOW""#) == true)
+    }
+
+    @Test func rejectsALevelButtonWithoutSet() {
+        let p = problems(#"{ "midi": { "type": "note", "channel": 1, "number": 5 }, "action": "afGain" }"#)
+        #expect(p?.contains("needs \"set\"") == true)
+    }
+
+    @Test func rejectsSetOnABuiltInAction() {
+        let p = problems(#"{ "midi": { "type": "note", "channel": 1, "number": 5 }, "action": "ritClear", "set": 1 }"#)
+        #expect(p?.contains("only apply to radio features") == true)
+    }
+
+    @Test func rejectsAnOutOfRangeLevel() {
+        let p = problems(#"{ "midi": { "type": "note", "channel": 1, "number": 5 }, "action": "afGain", "set": 300 }"#)
+        #expect(p?.contains("0...255") == true)
+    }
+}
+
+@Suite("Existing configs keep working")
+struct ExistingConfigTests {
+    @Test func theExampleConfigLoadsAndPassesTheChecks() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("config.example.json")
+        let cfg = try Config.load(path: url.path)
+        let engine = Engine(config: cfg, link: FakeLink())
+        try engine.start()
+        #expect(cfg.controls.map(\.action) == [
+            .builtIn(.tune), .feature("afGain"), .builtIn(.rit), .builtIn(.xit), .builtIn(.ptt),
+        ])
+    }
+
+    @Test(arguments: [
+        ("preampCycle", ControlAction.feature("preamp")),
+        ("agcCycle", .feature("agc")),
+        ("noiseBlanker", .feature("noiseBlanker")),
+        ("split", .feature("split")),
+        ("atuTune", .feature("atuTune")),
+        ("ritClear", .builtIn(.ritClear)),
+    ])
+    func oldActionNamesStillMeanTheSameThing(name: String, expected: ControlAction) {
+        #expect(ControlAction(name) == expected)
+    }
+}

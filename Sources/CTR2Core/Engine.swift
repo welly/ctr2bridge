@@ -35,6 +35,7 @@ final class Engine {
     }
 
     func start() throws {
+        try checkControls()
         link.onUpdate = { [weak self] u in self?.q.async { self?.apply(u) } }
         try link.start()
         link.requestState()
@@ -93,17 +94,27 @@ final class Engine {
             return
         }
 
-        if ctl.action.isKnob {
-            guard ev.kind == .cc else { return }
-            knob(ctl, rawValue: ev.value)
-        } else if ctl.action == .ptt {
-            // Momentary: transmit while held.
-            let down = (ev.kind == .noteOn) || (ev.kind == .cc && ev.value > 0)
-            setTransmit(down)
-        } else {
-            // Buttons fire on press only: note-on, or a CC with a non-zero value.
-            let pressed = (ev.kind == .noteOn) || (ev.kind == .cc && ev.value > 0)
-            if pressed { button(ctl.action) }
+        // Buttons fire on press only: note-on, or a CC with a non-zero value.
+        let pressed = (ev.kind == .noteOn) || (ev.kind == .cc && ev.value > 0)
+
+        switch ctl.action {
+        case .builtIn(let action):
+            if action.isKnob {
+                guard ev.kind == .cc else { return }
+                knob(ctl, action, rawValue: ev.value)
+            } else if action == .ptt {
+                // Momentary: transmit while held.
+                setTransmit(pressed)
+            } else if pressed {
+                button(action)
+            }
+        case .feature(let id):
+            guard let f = link.catalogue[id] else { return }   // checked at start
+            if Self.isKnob(ctl, f) {
+                featureKnob(ctl, f, rawValue: ev.value)
+            } else if pressed {
+                featureButton(ctl, f)
+            }
         }
     }
 
@@ -124,32 +135,14 @@ final class Engine {
         return d * max(1, ctl.sensitivity ?? 1)
     }
 
-    private func knob(_ ctl: ControlMapping, rawValue: Int) {
-        let isAbsolute = ctl.encoder == .absolute || ctl.encoder == .sliderA
+    private func knob(_ ctl: ControlMapping, _ action: Action, rawValue: Int) {
         let d = clicks(ctl, rawValue: rawValue)
-        let levelStep = max(1, cfg.levelStep ?? 3)
 
-        switch ctl.action {
+        switch action {
         case .tune:
             guard d != 0 else { return }
             pendingTune += d
             scheduleTuneFlush()
-
-        case .afGain, .rfGain, .rfPower, .nrLevel, .pbtInner, .pbtOuter:
-            let id = ctl.action.rawValue
-            let new: Int
-            if isAbsolute {
-                // An absolute knob sets the level directly from its position.
-                let pos = ctl.invert == true ? 127 - rawValue : rawValue
-                new = pos * 255 / 127
-            } else {
-                guard d != 0 else { return }
-                let fallback = (ctl.action == .pbtInner || ctl.action == .pbtOuter) ? 128 : 0
-                new = clamp((values[id] ?? fallback) + d * levelStep, 0, 255)
-            }
-            values[id] = new
-            link.set(id, new)
-            Log.info("\(name(id)) \(describeLevel(id, new))")
 
         case .keySpeed:
             guard d != 0 else { return }
@@ -178,7 +171,7 @@ final class Engine {
                 ritOffset = clamp(ritOffset + d * max(1, cfg.ritStep ?? 10), -9999, 9999)
             }
             let sign = ritOffset >= 0 ? "+" : ""
-            if ctl.action == .rit {
+            if action == .rit {
                 if !ritOn { ritOn = true; link.setRITEnabled(true) }
                 link.setRITOffset(ritOffset)
                 Log.info("RIT \(sign)\(ritOffset) Hz")
@@ -246,18 +239,6 @@ final class Engine {
             link.setMode(m, filter: next)
             Log.info("Filter FIL\(next)")
 
-        case .noiseBlanker, .noiseReduction:
-            toggle(action.rawValue)
-
-        case .split:
-            toggle("split")
-
-        case .preampCycle:
-            cycle("preamp")
-
-        case .agcCycle:
-            cycle("agc")
-
         case .pbtReset:
             values["pbtInner"] = 128; values["pbtOuter"] = 128
             link.set("pbtInner", 128)
@@ -279,10 +260,6 @@ final class Engine {
             link.setRITOffset(0)
             Log.info("RIT/XIT offset cleared")
 
-        case .atuTune:
-            link.set("atuTune", 0)
-            Log.info("ATU tune started")
-
         case .pttToggle:
             setTransmit(!transmitting)
 
@@ -291,22 +268,147 @@ final class Engine {
         }
     }
 
-    /// Flips an on/off feature.
-    private func toggle(_ id: String) {
-        let v = (values[id] ?? 0) == 0 ? 1 : 0
-        values[id] = v
-        link.set(id, v)
-        Log.info("\(name(id)) \(link.catalogue[id]?.describe(v) ?? "\(v)")")
+    // MARK: - Catalogue features
+
+    /// A control on a feature acts as a knob if it's a CC without `set`, and either names an encoder or drives
+    /// a level or number. Anything else (a note, or a CC that sends 127/0) is a button.
+    static func isKnob(_ ctl: ControlMapping, _ f: CIVFeature) -> Bool {
+        guard ctl.midi.type == .cc, ctl.set == nil else { return false }
+        if ctl.encoder != nil { return true }
+        switch f.kind {
+        case .level, .number: return true
+        default: return false
+        }
     }
 
-    /// Moves a choice feature to its next value, wrapping round. An unknown value counts as the first.
-    private func cycle(_ id: String) {
-        guard let f = link.catalogue[id] else { return }
-        let count = f.valueRange.upperBound + 1
-        let v = ((values[id] ?? 0) + 1) % count
-        values[id] = v
-        link.set(id, v)
-        Log.info("\(f.name) \(f.describe(v))")
+    /// The values a control steps through: its `values`, or the feature's whole range.
+    private func stepList(_ ctl: ControlMapping, _ f: CIVFeature) -> [Int] {
+        if let vs = ctl.values { return vs.compactMap { $0.resolve(for: f) } }
+        return Array(f.valueRange)
+    }
+
+    private func featureKnob(_ ctl: ControlMapping, _ f: CIVFeature, rawValue: Int) {
+        let isAbsolute = ctl.encoder == .absolute || ctl.encoder == .sliderA
+        let pos = ctl.invert == true ? 127 - rawValue : rawValue
+        let d = clicks(ctl, rawValue: rawValue)
+        let current = values[f.id]
+        let new: Int
+
+        switch f.kind {
+        case .level:
+            if isAbsolute {
+                // An absolute knob sets the level directly from its position.
+                new = pos * 255 / 127
+            } else {
+                guard d != 0 else { return }
+                let fallback = (f.id == "pbtInner" || f.id == "pbtOuter") ? 128 : 0
+                new = clamp((current ?? fallback) + d * max(1, cfg.levelStep ?? 3), 0, 255)
+            }
+
+        case .toggle:
+            if isAbsolute { new = pos >= 64 ? 1 : 0 }
+            else {
+                guard d != 0 else { return }
+                new = d > 0 ? 1 : 0
+            }
+            guard new != current else { return }
+
+        case .choice, .number:
+            let list = stepList(ctl, f)
+            guard !list.isEmpty else { return }
+            if isAbsolute {
+                new = list[min(list.count - 1, pos * list.count / 128)]
+            } else {
+                guard d != 0 else { return }
+                // Stop at the ends rather than wrapping, like a real knob.
+                let i = current.flatMap { list.firstIndex(of: $0) } ?? 0
+                new = list[clamp(i + d, 0, list.count - 1)]
+            }
+            guard new != current else { return }
+
+        case .momentary:
+            return
+        }
+        setFeature(f, new)
+    }
+
+    private func featureButton(_ ctl: ControlMapping, _ f: CIVFeature) {
+        if let v = ctl.set?.resolve(for: f) {
+            setFeature(f, v)
+            return
+        }
+        switch f.kind {
+        case .toggle:
+            setFeature(f, (values[f.id] ?? 0) == 0 ? 1 : 0)
+        case .choice, .number:
+            // Cycle, wrapping round. An unknown value counts as the first in the list.
+            let list = stepList(ctl, f)
+            guard !list.isEmpty else { return }
+            let next: Int
+            if let cur = values[f.id] {
+                next = list.firstIndex(of: cur).map { ($0 + 1) % list.count } ?? 0
+            } else {
+                next = 1 % list.count
+            }
+            setFeature(f, list[next])
+        case .momentary:
+            setFeature(f, 0)
+        case .level:
+            break   // needs `set`; checked at start
+        }
+    }
+
+    private func setFeature(_ f: CIVFeature, _ v: Int) {
+        if f.isReadable { values[f.id] = v }
+        link.set(f.id, v)
+        switch f.kind {
+        case .level: Log.info("\(f.name) \(describeLevel(f.id, v))")
+        case .momentary: Log.info(f.name)
+        default: Log.info("\(f.name) \(f.describe(v))")
+        }
+    }
+
+    // MARK: - Checking the config
+
+    /// Stops start-up with a clear message if a control names something the radio doesn't have,
+    /// or a `set`/`values` that doesn't fit the feature.
+    private func checkControls() throws {
+        var problems: [String] = []
+        for ctl in cfg.controls {
+            let what = "\(ctl.name ?? "\(ctl.midi.type.rawValue) \(ctl.midi.number)") (\"\(ctl.action.name)\")"
+            switch ctl.action {
+            case .builtIn:
+                if ctl.set != nil || ctl.values != nil {
+                    problems.append("\(what): \"set\" and \"values\" only apply to radio features")
+                }
+            case .feature(let id):
+                guard let f = link.catalogue[id] else {
+                    problems.append("\(what): unknown action. Built in: \(Action.allCases.map(\.rawValue).joined(separator: ", ")). "
+                                    + "Radio features: \(link.catalogue.features.map(\.id).joined(separator: ", "))")
+                    continue
+                }
+                if let v = ctl.set, v.resolve(for: f) == nil {
+                    problems.append("\(what): \"set\": \(v) doesn't fit (\(Self.allowed(f)))")
+                }
+                for v in ctl.values ?? [] where v.resolve(for: f) == nil {
+                    problems.append("\(what): \"values\": \(v) doesn't fit (\(Self.allowed(f)))")
+                }
+                if case .level = f.kind, !Self.isKnob(ctl, f), ctl.set == nil {
+                    problems.append("\(what): a button on a level needs \"set\", e.g. \"set\": 128")
+                }
+            }
+        }
+        if !problems.isEmpty { throw EngineError.badControls(problems) }
+    }
+
+    private static func allowed(_ f: CIVFeature) -> String {
+        switch f.kind {
+        case .level: return "0...255"
+        case .toggle: return "\"ON\" or \"OFF\""
+        case .choice(let c): return c.map { "\"\($0.name)\"" }.joined(separator: ", ")
+        case .number(let lo, let hi): return "\(lo)...\(hi)"
+        case .momentary: return "no value"
+        }
     }
 
     // MARK: - PTT
@@ -412,5 +514,15 @@ final class Engine {
 
     private func formatFreq(_ hz: Int) -> String {
         String(format: "%.3f kHz", Double(hz) / 1000)
+    }
+}
+
+enum EngineError: LocalizedError {
+    case badControls([String])
+
+    var errorDescription: String? {
+        switch self {
+        case .badControls(let p): return "Problems in \"controls\":\n  " + p.joined(separator: "\n  ")
+        }
     }
 }
