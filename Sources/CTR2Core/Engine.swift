@@ -86,6 +86,9 @@ final class Engine {
         q.async { self.process(ev) }
     }
 
+    /// The tuning step in Hz.
+    var currentStep: Int { q.sync { steps[stepIndex] } }
+
     /// Waits until every event and radio update queued so far has been handled. For tests.
     func waitUntilIdle() {
         q.sync {}
@@ -232,6 +235,14 @@ final class Engine {
             stepIndex = (stepIndex + 1) % steps.count
             Log.info("Tuning step \(stepLabel(steps[stepIndex]))")
 
+        case .stepDown:
+            stepIndex = max(0, stepIndex - 1)
+            Log.info("Tuning step \(stepLabel(steps[stepIndex]))")
+
+        case .stepReset:
+            stepIndex = 0
+            Log.info("Tuning step \(stepLabel(steps[stepIndex]))")
+
         case .bandUp, .bandDown:
             changeBand(up: action == .bandUp)
 
@@ -269,7 +280,9 @@ final class Engine {
         case .ritClear:
             ritOffset = 0
             link.setRITOffset(0)
-            Log.info("RIT/XIT offset cleared")
+            if ritOn { ritOn = false; link.setRITEnabled(false) }
+            if xitOn { xitOn = false; link.setXITEnabled(false) }
+            Log.info("RIT/XIT cleared and off")
 
         case .pttToggle:
             setTransmit(!transmitting)

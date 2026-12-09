@@ -28,7 +28,11 @@ enum Action: String, Codable, CaseIterable {
     // knobs
     case tune, keySpeed, cwPitch, rit, xit
     // buttons
-    case stepCycle, bandUp, bandDown, modeCycle, filterCycle
+    /// Tuning step: `stepCycle` goes up and wraps round; `stepDown` goes down and stops at the smallest;
+    /// `stepReset` goes back to the first.
+    case stepCycle, stepDown, stepReset
+    case bandUp, bandDown, modeCycle, filterCycle
+    /// `ritClear` zeroes the shared RIT/ΔTX offset and switches both off.
     case pbtReset, ritToggle, ritClear, xitToggle
     /// Transmit while held (footswitch or button). Releases on button-up.
     case ptt
@@ -182,7 +186,7 @@ public struct Config: Codable {
     /// Only use MIDI sources whose name contains this (case-insensitive). Empty or missing = all sources.
     var midiSource: String?
     var link: LinkConfig
-    /// Tuning steps in Hz, cycled by `stepCycle`. The first is used at start-up.
+    /// Tuning steps in Hz, smallest first, for `stepCycle`/`stepDown`/`stepReset`. The first is used at start-up.
     var tuningSteps: [Int]?
     /// Snap the frequency to the step grid while tuning. Default true.
     var snapToStep: Bool?

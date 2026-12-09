@@ -1,6 +1,6 @@
 # Plan: data-driven CI-V command catalogue
 
-Status: steps 1-7 done (2026-12-09; batch 1 untested on the radio). Next: step 8 (rough edges from the radio test).
+Status: steps 1-8 done in code (2026-12-09); the Quad-side settings for step 8 are pending. Next: step 9 (docs and configurator).
 
 ## Why
 

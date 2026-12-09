@@ -17,10 +17,11 @@ final class FakeLink: RadioLink {
     func setMode(_ mode: RadioMode, filter: Int?) {}
     func set(_ id: String, _ value: Int) { sets.append((id, value)) }
     func read(_ id: String) {}
-    func setRITOffset(_ hz: Int) {}
-    func setRITEnabled(_ on: Bool) {}
-    func setXITOffset(_ hz: Int) {}
-    func setXITEnabled(_ on: Bool) {}
+    private(set) var rit: [String] = []   // "offset 0", "rit on", "xit off"...
+    func setRITOffset(_ hz: Int) { rit.append("offset \(hz)") }
+    func setRITEnabled(_ on: Bool) { rit.append("rit \(on ? "on" : "off")") }
+    func setXITOffset(_ hz: Int) { rit.append("offset \(hz)") }
+    func setXITEnabled(_ on: Bool) { rit.append("xit \(on ? "on" : "off")") }
     func setPTT(_ on: Bool) { ptt.append(on) }
     private(set) var raw: [[UInt8]] = []
     func sendRaw(_ body: [UInt8]) { raw.append(body) }
@@ -33,9 +34,9 @@ struct EngineHarness {
     let link = FakeLink()
     let engine: Engine
 
-    init(_ controlsJSON: String) throws {
+    init(_ controlsJSON: String, settings: String = "") throws {
         let json = """
-        { "link": { "type": "civ-serial" }, "levelStep": 3, "controls": [\(controlsJSON)] }
+        { "link": { "type": "civ-serial" }, "levelStep": 3, \(settings) "controls": [\(controlsJSON)] }
         """
         let cfg = try JSONDecoder().decode(Config.self, from: Data(json.utf8))
         engine = Engine(config: cfg, link: link)
@@ -235,7 +236,8 @@ struct ExistingConfigTests {
         let engine = Engine(config: cfg, link: FakeLink())
         try engine.start()
         #expect(cfg.controls.map(\.action) == [
-            .builtIn(.tune), .feature("afGain"), .builtIn(.rit), .builtIn(.xit), .builtIn(.ptt),
+            .builtIn(.tune), .feature("afGain"), .builtIn(.rit), .builtIn(.xit),
+            .builtIn(.stepCycle), .builtIn(.stepDown), .builtIn(.ritClear), .builtIn(.ptt),
         ])
     }
 
@@ -369,5 +371,56 @@ struct Batch1EngineTests {
         h.press(5)
         #expect(h.link.lastSet! == ("vfoSwap", 0))
         #expect(h.engine.polledFeatures.isEmpty)
+    }
+}
+
+@Suite("Tuning step and RIT clear buttons")
+struct StepAndRITTests {
+    private func buttons(_ list: [(Int, String)]) -> String {
+        list.map { #"{ "midi": { "type": "note", "channel": 1, "number": \#($0.0) }, "action": "\#($0.1)" }"# }
+            .joined(separator: ",")
+    }
+
+    private func harness() throws -> EngineHarness {
+        try EngineHarness(buttons([(1, "stepCycle"), (2, "stepDown"), (3, "stepReset")]),
+                          settings: #""tuningSteps": [10, 100, 1000],"#)
+    }
+
+    @Test func stepCycleGoesUpAndWrapsRound() throws {
+        let h = try harness()
+        #expect(h.engine.currentStep == 10)
+        h.press(1); #expect(h.engine.currentStep == 100)
+        h.press(1); #expect(h.engine.currentStep == 1000)
+        h.press(1); #expect(h.engine.currentStep == 10)
+    }
+
+    @Test func stepDownStopsAtTheSmallest() throws {
+        let h = try harness()
+        h.press(1); h.press(1)
+        h.press(2); #expect(h.engine.currentStep == 100)
+        h.press(2); #expect(h.engine.currentStep == 10)
+        h.press(2); #expect(h.engine.currentStep == 10)
+    }
+
+    @Test func stepResetGoesBackToTheFirst() throws {
+        let h = try harness()
+        h.press(1); h.press(1)
+        h.press(3); #expect(h.engine.currentStep == 10)
+    }
+
+    @Test func ritClearZeroesTheOffsetAndSwitchesRITAndXITOff() throws {
+        let h = try EngineHarness(buttons([(4, "ritClear")]))
+        h.radioSays(.ritEnabled(true))
+        h.radioSays(.xitEnabled(true))
+        h.radioSays(.ritOffset(-60))
+        h.press(4)
+        #expect(h.link.rit == ["offset 0", "rit off", "xit off"])
+    }
+
+    @Test func ritClearOnlySwitchesOffWhatIsOn() throws {
+        let h = try EngineHarness(buttons([(4, "ritClear")]))
+        h.radioSays(.ritEnabled(true))
+        h.press(4)
+        #expect(h.link.rit == ["offset 0", "rit off"])
     }
 }
