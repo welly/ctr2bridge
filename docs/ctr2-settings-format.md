@@ -1,0 +1,103 @@
+# CTR2-Dial `.CTR2` settings file (firmware v3.00.00)
+
+Decoded from the owner's export of 2026-12-09, checked against the layout measured with `ctr2bridge monitor`
+the same day. **Confirmed** means a measured value matches; **likely** means it fits the pattern but nothing
+measured proves it. Not yet tried: importing a file.
+
+## Transfer
+
+- Over the Quad's own USB serial port (`/dev/cu.usbmodem14301` here), with the Quad on its Settings page
+  showing the XModem prompt. The receiver starts the transfer.
+- **Checksum XModem**: the receiver sends NAK (0x15) to start; 132-byte packets (SOH, block, ~block,
+  128 data bytes, 1-byte sum); EOT at the end; padding is 0x1A. A CRC receiver (`C`) makes the Quad
+  repeat block 1 and then cancel.
+- The Quad's terminal ignores Enter; it redraws its VT100 page when you move between pages on the device.
+
+## Layout of the file
+
+Text, `key=value`, lines ending `\n\r`. Sections open with `### SOF=<name>` and close with `### EOF=<name>`:
+
+| Section | Holds |
+|---|---|
+| `EX` | wraps the whole export |
+| `IN` | `Version=`, options (`opt.*`, `keyer.*`, `r.*`), dashboard (`gDashSel*`), macros, older Flex-mode knob keys, then the MIDI-mode Dial types and labels, knob and switch assignments |
+| `BL` | Button labels (`btnLbl_D*`) |
+| `FF0`, `FF16` | favourites (`mnuFav*`) |
+
+Indexes after `_D` are **hex** (`_Da` is 10, `_D1f` is 31). Keys without `_D` (`knobCtl0`, `gSw0`, `knobAType0`)
+belong to the Flex-mode firmware and don't affect MIDI mode.
+
+## Two maps
+
+MIDI mode keeps two complete layouts ("maps"): `opt.dialMapName_D0` / `_D1` name them (SmartSDR, THETIS
+here) and **`opt.map_D` picks the active one** (0). Every per-map table below has map 0's entries first,
+then map 1's at the offset shown.
+
+## Dial controls (CC 100–117)
+
+`dialType_D<i>` and `dialLbl_D<i>`: map 0 is i = 0x00–0x11 (Dial 100 + i), map 1 is i = 0x12–0x23.
+
+| `dialType` | Type | Evidence |
+|---|---|---|
+| 1 | SliderA | **confirmed**: Dial 101 (Knob A) measured SliderA |
+| 2 | SliderB | **confirmed**: Dials 107, 108 (RIT, XIT) and 112 (Zoom) measured SliderB |
+| 3 | WheelA | **confirmed**: Dial 100 (VFO) measured WheelA |
+| 4 | WheelB, probably | **likely**: used only for map 1's VFO-A/VFO-B. Could also be WheelB-r or Buttons wheel |
+
+Codes for WheelB-r and Buttons wheel are unknown (0 and 5 are the obvious guesses). Labels are up to 8 characters.
+
+## Knob turns (`knobCtl_D*`, `KnobType_D*`)
+
+Ten slots per map (map 1 at +0x0a). The value is the Dial's CC number, 0 or 255 for none. `KnobType` repeats
+that Dial's `dialType`, so it should be written to match.
+
+| Slot | Control | Map 0 value | Evidence |
+|---|---|---|---|
+| 0, 1 | not one of the four knobs (gray ring?) | 0, 0 | |
+| 2 | Knob A turn | 101 | **confirmed** |
+| 3 | Knob A push+turn | 109 | likely |
+| 4 | Knob B turn | 107 | **confirmed** |
+| 5 | Knob B push+turn | 104 | likely |
+| 6 | Knob C turn | 108 | **confirmed** |
+| 7 | Knob C push+turn | 108 | likely |
+| 8 | Knob D turn | 100 | **confirmed** |
+| 9 | Knob D push+turn | 112 | **confirmed** |
+
+## Presses (`gSw_D*`)
+
+Twelve slots per map (map 1 at +0x0c). The value is the **Button number, which is also the MIDI note**;
+255 means none.
+
+| Slot | Control | Map 0 value | Evidence |
+|---|---|---|---|
+| 0, 1 | SW1 short, long? | 255, 255 | SW1 is PTT (`opt.pttBtn=1`) |
+| 2, 3 | SW2 short, long? | 4 (Band ^), 5 (Band v) | likely |
+| 4, 5 | Knob A short, long | 255, 255 | likely |
+| 6, 7 | Knob B short, long | 20 (LSB), 255 | **confirmed**: Knob B short sent note 20 |
+| 8, 9 | Knob C short, long | 255, 255 | likely |
+| 10, 11 | Knob D short, long | 19 (CW), 255 | **confirmed**: Knob D short sent note 19 |
+
+Short before long within each pair is likely but unproven: nothing measured is on a long press.
+
+## Buttons (`btnLbl_D*`)
+
+60 labels per map: map 0 is i = 0x00–0x3b (Button i + 1), map 1 starts at 0x3c. **Confirmed**: Button 19
+is labelled "CW" and Button 20 "LSB", matching notes 19 and 20. `gNumBtnDisp_D0/_D1` is the number of
+Buttons shown (60).
+
+## Other MIDI-mode options
+
+- `opt.pttCtrl_D=99`: PTT->MIDI note.
+- `opt.pttBtn=1` (and `_D0`, `_D1`): SW1 is the PTT switch.
+- `opt.ringMode_D0/_D1`, `opt.numEncoders=4`, `opt.knobARev`, `opt.knobBRev`: not decoded.
+- `knobACmd_D*`, `knobACtl_D*`, `knobBCmd_D*`, `knobBCtl_D*` (12 each): not decoded; values look like
+  CC numbers plus a type, possibly the gray ring or the push-switch behaviour.
+
+## To settle what's left
+
+One change at a time on the Quad, then export again and compare:
+
+1. Give Knob A's **long** press a Button: shows which of slots 4 and 5 is long.
+2. Give SW2 short a different Button: confirms slots 2 and 3.
+3. Set a spare Dial to WheelB, then WheelB-r, then Buttons wheel: gives the remaining `dialType` codes.
+4. Assign the gray ring to a Dial: should show up in knob slots 0/1 or the `knobACmd`/`knobBCmd` tables.
