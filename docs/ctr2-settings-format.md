@@ -1,7 +1,7 @@
 # CTR2-Dial `.CTR2` settings file (firmware v3.00.00)
 
-Decoded from the owner's export of 2026-12-09, checked against the layout measured with `ctr2bridge monitor`
-the same day. **Confirmed** means a measured value matches; **likely** means it fits the pattern but nothing
+Decoded from the owner's exports of 2026-12-09, checked against the layout measured with `ctr2bridge monitor`
+the same day and against one-change exports (each changes one setting on the Quad, then compares). **Confirmed** means a measured value matches; **likely** means it fits the pattern but nothing
 measured proves it. Not yet tried: importing a file.
 
 ## Transfer
@@ -20,9 +20,13 @@ Text, `key=value`, lines ending `\n\r`. Sections open with `### SOF=<name>` and 
 | Section | Holds |
 |---|---|
 | `EX` | wraps the whole export |
-| `IN` | `Version=`, options (`opt.*`, `keyer.*`, `r.*`), dashboard (`gDashSel*`), macros, older Flex-mode knob keys, then the MIDI-mode Dial types and labels, knob and switch assignments |
-| `BL` | Button labels (`btnLbl_D*`) |
-| `FF0`, `FF16` | favourites (`mnuFav*`) |
+| `IN` | everything MIDI mode uses: `Version=`, options (`opt.*`, `keyer.*`, `r.*`), dashboard (`gDashSel*`), macros, older Flex-mode keys, favourites (`mnuFav*`), Button labels (`btnLbl_D*`), Dial types and labels, knob and press assignments |
+| `BL` | a band list: `record,label,frequency Hz,mode` per band (mode 0 CW, 1 LSB, 2 USB, 3 AM, 4 FM, 5 RTTY, 6 DigL, 7 DigU, 8 SAM) |
+| `FF0`, `FF16` | favourite-frequency lists (160 m, general coverage) |
+
+The Quad offers two exports: **settings and frequencies** gives everything above; **settings only** leaves out
+`BL`, `FF0`, `FF16` and the `mnuFav*` lines in `IN`. Nothing MIDI mode uses is outside `IN`, so settings only
+is enough for the bridge.
 
 Indexes after `_D` are **hex** (`_Da` is 10, `_D1f` is 31). Keys without `_D` (`knobCtl0`, `gSw0`, `knobAType0`)
 belong to the Flex-mode firmware and don't affect MIDI mode.
@@ -72,17 +76,19 @@ Twelve slots per map (map 1 at +0x0c). The value is the **Button number, which i
 |---|---|---|---|
 | 0, 1 | SW1 short, long? | 255, 255 | SW1 is PTT (`opt.pttBtn=1`) |
 | 2, 3 | SW2 short, long? | 4 (Band ^), 5 (Band v) | likely |
-| 4, 5 | Knob A short, long | 255, 255 | likely |
+| 4, 5 | Knob A short, long | 255, 255 | **confirmed**: Knob A long set to ATU gave slot 5 = 42 |
 | 6, 7 | Knob B short, long | 20 (LSB), 255 | **confirmed**: Knob B short sent note 20 |
 | 8, 9 | Knob C short, long | 255, 255 | likely |
 | 10, 11 | Knob D short, long | 19 (CW), 255 | **confirmed**: Knob D short sent note 19 |
 
-Short before long within each pair is likely but unproven: nothing measured is on a long press.
+Short before long within each pair is **confirmed** (slot 5 is Knob A long), so the pairs are very likely
+short/long throughout.
 
 ## Buttons (`btnLbl_D*`)
 
-60 labels per map: map 0 is i = 0x00–0x3b (Button i + 1), map 1 starts at 0x3c. **Confirmed**: Button 19
-is labelled "CW" and Button 20 "LSB", matching notes 19 and 20. `gNumBtnDisp_D0/_D1` is the number of
+In the `IN` section. 60 labels per map: map 0 is i = 0x00–0x3b (Button i + 1), map 1 starts at 0x3c.
+**Confirmed**: Button 19 is labelled "CW" and Button 20 "LSB", matching notes 19 and 20; Button 42 is "ATU"
+(index 0x29), matching the value written for Knob A long. `gNumBtnDisp_D0/_D1` is the number of
 Buttons shown (60).
 
 ## Other MIDI-mode options
@@ -90,6 +96,7 @@ Buttons shown (60).
 - `opt.pttCtrl_D=99`: PTT->MIDI note.
 - `opt.pttBtn=1` (and `_D0`, `_D1`): SW1 is the PTT switch.
 - `opt.ringMode_D0/_D1`, `opt.numEncoders=4`, `opt.knobARev`, `opt.knobBRev`: not decoded.
+- `gCtrlMnuShift`: changed 0 → 3 after using the Controls menu; looks like where that menu was left, not a setting.
 - `knobACmd_D*`, `knobACtl_D*`, `knobBCmd_D*`, `knobBCtl_D*` (12 each): not decoded; values look like
   CC numbers plus a type, possibly the gray ring or the push-switch behaviour.
 
@@ -97,7 +104,7 @@ Buttons shown (60).
 
 One change at a time on the Quad, then export again and compare:
 
-1. Give Knob A's **long** press a Button: shows which of slots 4 and 5 is long.
+1. ~~Give Knob A's long press a Button~~: done, slot 5 is Knob A long.
 2. Give SW2 short a different Button: confirms slots 2 and 3.
 3. Set a spare Dial to WheelB, then WheelB-r, then Buttons wheel: gives the remaining `dialType` codes.
 4. Assign the gray ring to a Dial: should show up in knob slots 0/1 or the `knobACmd`/`knobBCmd` tables.
