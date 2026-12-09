@@ -62,7 +62,7 @@ that Dial's `dialType`, so it should be written to match.
 
 | Slot | Control | Map 0 value | Evidence |
 |---|---|---|---|
-| 0, 1 | not one of the four knobs (gray ring?) | 0, 0 | |
+| 0, 1 | not one of the four knobs, and not the gray ring | 0, 0 | unchanged when the ring was assigned |
 | 2 | Knob A turn | 101 | **confirmed** |
 | 3 | Knob A push+turn | 109 | likely |
 | 4 | Knob B turn | 107 | **confirmed** |
@@ -103,9 +103,12 @@ Buttons shown (60).
 - `opt.ringMode_D0/_D1`, `opt.numEncoders=4`, `opt.knobARev`, `opt.knobBRev`: not decoded.
 - `gCtrlMnuShift`: 3 after editing Knob A in the Controls menu, 2 after editing SW2; it records where that menu
   was left, not a setting.
-- `knobACmd_D*`, `knobACtl_D*`, `knobBCmd_D*`, `knobBCtl_D*` (12 each): not decoded. `knobACmd` holds Dial CC
-  numbers and `knobACtl` that Dial's type. Editing Dial 117, then Dial 115, set `knobACmd_D0` to 117, then 115 (and
-  `knobACtl_D0` to that Dial's type), so slot 0 follows the Dial last edited, possibly the ring's "Selected Dial Control".
+- **Gray ring:** `knobACmd_D0` is the Dial the ring controls (its "Selected Dial Control") and `knobACtl_D0`
+  that Dial's type. **Confirmed**: setting the ring to Dial 113 changed only these two (to 113 and 2). Editing a
+  Dial in Edit Dial Setting also moves the ring to that Dial (117, then 115 in earlier exports), so the ring's
+  Dial is whichever was selected last. It was on Dial 101 (Volume) in the first export.
+- `knobACmd_D1`–`D5` / `knobACtl_D1`–`D5` (same pattern, map 1 at +6?) and `knobBCmd_D*` / `knobBCtl_D*`: not
+  decoded. Possibly the ring's choices in other ring modes (`opt.ringMode_D0/_D1` are 0 here).
 
 ## To settle what's left
 
@@ -114,4 +117,7 @@ One change at a time on the Quad, then export again and compare:
 1. ~~Give Knob A's long press a Button~~: done, slot 5 is Knob A long.
 2. ~~Give SW2 short a different Button~~: done, slot 2 is SW2 short.
 3. ~~Set spare Dials to WheelB, WheelB-r and Buttons wheel~~: done, all six type codes confirmed.
-4. Assign the gray ring to a Dial: should show up in knob slots 0/1 or the `knobACmd`/`knobBCmd` tables.
+4. ~~Assign the gray ring to a Dial~~: done, it's `knobACmd_D0` / `knobACtl_D0`.
+
+Still open, none of it needed to write a MIDI layout: knob slots 0/1, the rest of the `knobACmd`/`knobBCmd`
+tables, `opt.ringMode`. Next: write a file and try an import, with an export as the backup to restore.
