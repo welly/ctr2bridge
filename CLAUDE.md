@@ -4,7 +4,7 @@ A macOS command-line app (Swift Package, CoreMIDI) that lets a **Lynovation CTR2
 
 ## Status
 
-- The code was first written without a compiler, but it **builds cleanly** (debug and release, no errors or warnings) with Xcode 26.6 / Swift 6.3.3. Build with `swift build`; the binary is `.build/debug/ctr2bridge` (run it from this folder or use the full path). Tests: `./scripts/test.sh` (19 tests: CI-V BCD encoders checked against real frames from the radio, and Dial-type guessing).
+- The code was first written without a compiler, but it **builds cleanly** (debug and release, no errors or warnings) with Xcode 26.6 / Swift 6.3.3. Build with `swift build`; the binary is `.build/debug/ctr2bridge` (run it from this folder or use the full path). Tests: `./scripts/test.sh` (CI-V encoders and the catalogue, checked against real frames from the radio, plus Dial-type guessing).
 - The CI-V BCD encoding (frequency, levels, RIT) was checked against Icom's examples in Python and is correct.
 - **Controller tested (2026-12-08, firmware v3.00.00):** the Quad appears as `M5STACK_DIAL` on MIDI channel 1. Measured layout: Knob D turn = CC 100 WheelA (VFO), Knob A = CC 101 slider (Volume), Knob B = CC 107 SliderB (RIT), Knob C = CC 108 SliderB (XIT), Knob D push+turn = CC 112 slider (Zoom, unused), PTT = note 99. Knob presses send nothing. `config.example.json` matches this.
 - **Radio testing started (2026-12-09):** USB (B) is `/dev/cu.usbmodem142103` (USB (A) is `142101`, the Quad's serial is `14301`). CI-V address **B6h confirmed**: the radio answers every poll. VFO (Knob D, rate feels right), volume (Knob A), RIT (Knob B) and XIT (Knob C) all work, with no refused commands. RIT/XIT stay switched on after returning to 0 Hz (a `ritClear` button would switch them off). PTT (note 99) keys and unkeys cleanly (CI-V `1C 00 01` / `1C 00 00`, both acknowledged). The timeout, device-change and quit safeguards haven't been exercised yet. The working config is `~/ctr2.json`.
@@ -68,6 +68,8 @@ Sources/CTR2Core/
   Radio.swift      RadioLink protocol, RadioMode/Level/RadioFunction with CI-V codes
   CIV.swift        CI-V framing/BCD + CIVSerialLink (termios, DispatchSource read)
   Rigctld.swift    alternative link via Hamlib rigctld (subset of features)
+  Catalogue.swift  CIVFeature / CIVValueKind / CIVCatalogue: data-driven CI-V features (plan step 2; engine not yet switched)
+  IC7300MK2.swift  the IC-7300 MK2 catalogue
   EncoderHistory.swift  guesses a Quad Dial type for `monitor`
   Log.swift
 Tests/CTR2CoreTests/             Swift Testing; run with ./scripts/test.sh (works with Xcode or the Command Line Tools)

@@ -1,6 +1,6 @@
 # Plan: data-driven CI-V command catalogue
 
-Status: step 1 done (2026-12-09: CTR2Core library, Bridge entry point, 19 tests). Next: step 2.
+Status: steps 1-2 done (2026-12-09: CTR2Core library and tests; `Catalogue.swift` + `IC7300MK2.swift`, not yet used by the engine). Next: step 3.
 
 ## Why
 
