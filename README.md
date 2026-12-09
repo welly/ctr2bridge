@@ -147,7 +147,8 @@ other map, macros, display options) stays as it was.
    ```
 
    It lists every change, and anything still set on the Quad that the config doesn't handle (a knob press left
-   over from earlier, say). Nothing is sent to the Quad at this step.
+   over from earlier, say). Add `--clear-presses` to empty every knob and switch press the config doesn't
+   place. (Push-and-turn and turns aren't cleared yet.) Nothing is sent to the Quad at this step.
 
 4. Send it to the Quad. Start the import first, **then** go to the Quad's Settings page and choose import:
 

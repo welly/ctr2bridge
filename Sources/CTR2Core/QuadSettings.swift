@@ -200,8 +200,10 @@ extension QuadSettings {
     /// Write the config's Quad layout into these settings, in the active map. Changes only what the config
     /// gives: each control's `quad` slots, its `label`, the Dial type from its `encoder`, and the PTT note.
     /// Slots the config doesn't mention keep their current assignment (listed in `warnings` if the config
-    /// doesn't handle what they send).
-    public func applying(_ config: Config) throws -> QuadLayoutResult {
+    /// doesn't handle what they send), unless `clearUnusedPresses` is set: then every short and long press the
+    /// config doesn't place is set to nothing (255). Knob turns aren't cleared: what the Quad stores for "no
+    /// Dial" there hasn't been confirmed.
+    public func applying(_ config: Config, clearUnusedPresses: Bool = false) throws -> QuadLayoutResult {
         var s = self
         var problems: [String] = []
         var changes: [String] = []
@@ -270,6 +272,16 @@ extension QuadSettings {
                     used[slot] = who
                     set("gSw_D\(Self.hex(pressBase + p))", "\(c.midi.number)", "\(slot)")
                 }
+            }
+        }
+        if clearUnusedPresses {
+            for slot in QuadSlot.all where used[slot] == nil {
+                guard let p = slot.pressIndex else { continue }
+                let key = "gSw_D\(Self.hex(pressBase + p))"
+                guard let old = s[key], old != "255" else { continue }
+                do { try s.set(key, "255") } catch { problems.append(error.localizedDescription); continue }
+                let label = Int(old).flatMap { (1...60).contains($0) ? s["btnLbl_D\(Self.hex(labelBase + $0 - 1))"] : nil }
+                changes.append("\(slot): \(old)\(label.map { " (\"\($0)\")" } ?? "") → nothing")
             }
         }
         if !problems.isEmpty { throw QuadLayoutError.problems(problems) }

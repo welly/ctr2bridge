@@ -15,8 +15,9 @@ ctr2bridge: use a Lynovation CTR2 controller (CTR2-Dial MIDI mode) with an Icom 
   ctr2bridge quad import <port> <file.ctr2>
         Send a settings file to the Quad (replaces its settings; keep an export to go back to).
         Start this first, then go to the Quad's Settings page and choose import.
-  ctr2bridge quad write <config.json> <base.ctr2> <out.ctr2>
+  ctr2bridge quad write <config.json> <base.ctr2> <out.ctr2> [--clear-presses]
         Write the config's Quad layout (each control's "quad", "label" and encoder) into a copy of an export.
+        --clear-presses also empties every knob and switch press the config doesn't place.
         Nothing is sent to the Quad.
 """
 
@@ -157,7 +158,7 @@ func quadImport(port: String, file: String) {
     }
 }
 
-func quadWrite(configPath: String, base: String, out: String) {
+func quadWrite(configPath: String, base: String, out: String, clearPresses: Bool) {
     let outPath = (out as NSString).expandingTildeInPath
     let basePath = (base as NSString).expandingTildeInPath
     if outPath == basePath || FileManager.default.fileExists(atPath: outPath) {
@@ -166,7 +167,7 @@ func quadWrite(configPath: String, base: String, out: String) {
     do {
         let config = try Config.load(path: configPath)
         let settings = try QuadSettings(bytes: Array(try Data(contentsOf: URL(fileURLWithPath: basePath))))
-        let result = try settings.applying(config)
+        let result = try settings.applying(config, clearUnusedPresses: clearPresses)
         if result.changes.isEmpty { print("No changes: the export already matches the config.") }
         else {
             print("Changes (map \(settings.activeMap)):")
@@ -202,8 +203,10 @@ case "quad" where args.count == 4 && args[1] == "export":
     quadExport(port: args[2], file: args[3])
 case "quad" where args.count == 4 && args[1] == "import":
     quadImport(port: args[2], file: args[3])
-case "quad" where args.count == 5 && args[1] == "write":
-    quadWrite(configPath: args[2], base: args[3], out: args[4])
+case "quad" where args.count >= 5 && args[1] == "write":
+    let options = Array(args[5...])
+    guard options.allSatisfy({ $0 == "--clear-presses" }) else { print(usage); exit(1) }
+    quadWrite(configPath: args[2], base: args[3], out: args[4], clearPresses: options.contains("--clear-presses"))
 case "run" where args.count > 1:
     run(configPath: args[1])
 default:

@@ -225,6 +225,29 @@ struct QuadLayoutTests {
         #expect(r.warnings == [#"knobD.short sends note 19 ("CW"), which the config doesn't use"#])
     }
 
+    @Test func clearsOnlyPressesTheConfigDoesntPlace() throws {
+        var base = try QuadSettings(bytes: fixture())
+        try base.set("gSw_Da", "19")          // knobD.short: leftover, cleared
+        try base.set("btnLbl_D12", "CW")
+        try base.set("gSw_D5", "42")          // knobA.long: placed again by the config, kept
+        try base.set("knobCtl_D3", "109")     // knobA.push: a turn, never cleared
+        try base.set("gSw_D17", "7")          // map 1: untouched
+        let c = try config("""
+          { "midi": { "type": "cc", "channel": 1, "number": 100 }, "action": "tune", "quad": ["knobD.turn"] },
+          { "midi": { "type": "note", "channel": 1, "number": 42 }, "action": "atuTune", "quad": ["knobA.long"] }
+        """)
+        let kept = try base.applying(c)
+        #expect(kept.settings["gSw_Da"] == "19")
+        let r = try base.applying(c, clearUnusedPresses: true)
+        #expect(r.settings["gSw_Da"] == "255")
+        #expect(r.settings["gSw_D5"] == "42")
+        #expect(r.settings["knobCtl_D3"] == "109")
+        #expect(r.settings["gSw_D17"] == "7")
+        #expect(r.changes.contains(#"knobD.short: 19 ("CW") → nothing"#))
+        #expect(!r.warnings.contains { $0.hasPrefix("knobD.short") })
+        #expect(r.warnings.contains { $0.hasPrefix("knobA.push") })
+    }
+
     @Test func refusesWhatTheQuadCantDo() throws {
         let c = try config("""
           { "name": "A", "midi": { "type": "cc", "channel": 1, "number": 100 }, "action": "tune", "quad": ["knobD.short"] },
