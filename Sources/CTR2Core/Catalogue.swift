@@ -43,12 +43,16 @@ public struct CIVFeature: Codable, Equatable {
     /// Command and sub-command bytes, e.g. [0x14, 0x01]. Data follows these.
     public var command: [UInt8]
     public var kind: CIVValueKind
+    /// Levels only: the value that means "centre" (PBT, notch position, APF), shown as ±.
+    /// Also where a knob starts if the radio hasn't reported the value yet.
+    public var centre: Int?
 
-    public init(_ id: String, _ name: String, _ command: [UInt8], _ kind: CIVValueKind) {
+    public init(_ id: String, _ name: String, _ command: [UInt8], _ kind: CIVValueKind, centre: Int? = nil) {
         self.id = id
         self.name = name
         self.command = command
         self.kind = kind
+        self.centre = centre
     }
 
     public var isReadable: Bool {

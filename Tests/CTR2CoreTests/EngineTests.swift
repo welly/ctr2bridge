@@ -199,7 +199,7 @@ struct ControlCheckTests {
     }
 
     @Test func rejectsAnUnknownAction() {
-        let p = problems(#"{ "midi": { "type": "note", "channel": 1, "number": 5 }, "action": "attenuator" }"#)
+        let p = problems(#"{ "midi": { "type": "note", "channel": 1, "number": 5 }, "action": "attenuater" }"#)
         #expect(p?.contains("unknown action") == true)
         #expect(p?.contains("agc") == true)   // lists what's available
     }
@@ -340,5 +340,34 @@ struct PollingTests {
     @Test func theCIVPollAlwaysReadsFrequencyModeAndRIT() {
         let q = CIVSerialLink.stateQueries(features: ["agc", "atuTune", "nonsense"], catalogue: .ic7300MK2)
         #expect(q == [[0x03], [0x04], [0x16, 0x12], [0x21, 0x00], [0x21, 0x01], [0x21, 0x02]])
+    }
+}
+
+@Suite("Engine: batch 1 features")
+struct Batch1EngineTests {
+    @Test func aCentredLevelStartsFromItsCentre() throws {
+        let h = try EngineHarness(#"{ "midi": { "type": "cc", "channel": 1, "number": 20 }, "action": "notchPosition", "encoder": "WheelA" }"#)
+        h.cc(20, 65)
+        #expect(h.link.lastSet! == ("notchPosition", 131))
+    }
+
+    @Test func aButtonSelectsFullBreakIn() throws {
+        let h = try EngineHarness(#"{ "midi": { "type": "note", "channel": 1, "number": 5 }, "action": "breakIn", "set": "FULL" }"#)
+        h.press(5)
+        #expect(h.link.lastSet! == ("breakIn", 2))
+    }
+
+    @Test func aKnobStepsTheFilterWidth() throws {
+        let h = try EngineHarness(#"{ "midi": { "type": "cc", "channel": 1, "number": 20 }, "action": "ifFilterWidth", "encoder": "WheelA" }"#)
+        h.radioSays(.feature("ifFilterWidth", 39))
+        h.cc(20, 66)   // two clicks, but 40 is the top
+        #expect(h.link.lastSet! == ("ifFilterWidth", 40))
+    }
+
+    @Test func vfoSwapIsAButton() throws {
+        let h = try EngineHarness(#"{ "midi": { "type": "note", "channel": 1, "number": 5 }, "action": "vfoSwap" }"#)
+        h.press(5)
+        #expect(h.link.lastSet! == ("vfoSwap", 0))
+        #expect(h.engine.polledFeatures.isEmpty)
     }
 }

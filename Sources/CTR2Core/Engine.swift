@@ -312,8 +312,7 @@ final class Engine {
                 new = pos * 255 / 127
             } else {
                 guard d != 0 else { return }
-                let fallback = (f.id == "pbtInner" || f.id == "pbtOuter") ? 128 : 0
-                new = clamp((current ?? fallback) + d * max(1, cfg.levelStep ?? 3), 0, 255)
+                new = clamp((current ?? f.centre ?? 0) + d * max(1, cfg.levelStep ?? 3), 0, 255)
             }
 
         case .toggle:
@@ -373,7 +372,7 @@ final class Engine {
         if f.isReadable { values[f.id] = v }
         link.set(f.id, v)
         switch f.kind {
-        case .level: Log.info("\(f.name) \(describeLevel(f.id, v))")
+        case .level: Log.info("\(f.name) \(describeLevel(f, v))")
         case .momentary: Log.info(f.name)
         default: Log.info("\(f.name) \(f.describe(v))")
         }
@@ -549,11 +548,9 @@ final class Engine {
 
     private func name(_ id: String) -> String { link.catalogue[id]?.name ?? id }
 
-    private func describeLevel(_ id: String, _ v: Int) -> String {
-        switch id {
-        case "pbtInner", "pbtOuter": return "\(v - 128 >= 0 ? "+" : "")\(v - 128)"
-        default: return "\(Int((Double(v) * 100 / 255).rounded()))%"
-        }
+    private func describeLevel(_ f: CIVFeature, _ v: Int) -> String {
+        if let c = f.centre { return "\(v - c >= 0 ? "+" : "")\(v - c)" }
+        return "\(Int((Double(v) * 100 / 255).rounded()))%"
     }
 
     private func stepLabel(_ hz: Int) -> String {

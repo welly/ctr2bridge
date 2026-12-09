@@ -133,3 +133,63 @@ private extension CIVCatalogue {
         return []
     }
 }
+
+@Suite("IC-7300 MK2 batch 1 features")
+struct Batch1CatalogueTests {
+    let cat = CIVCatalogue.ic7300MK2
+
+    // What each feature sends for a given value: (id, value, command body).
+    @Test(arguments: [
+        ("squelch", 255, [0x14, 0x03, 0x02, 0x55]),
+        ("apfPeak", 128, [0x14, 0x05, 0x01, 0x28]),
+        ("notchPosition", 128, [0x14, 0x0D, 0x01, 0x28]),
+        ("nbLevel", 50, [0x14, 0x12, 0x00, 0x50]),
+        ("breakInDelay", 100, [0x14, 0x0F, 0x01, 0x00]),
+        ("micGain", 128, [0x14, 0x0B, 0x01, 0x28]),
+        ("compLevel", 0, [0x14, 0x0E, 0x00, 0x00]),
+        ("monitorGain", 200, [0x14, 0x15, 0x02, 0x00]),
+        ("voxGain", 1, [0x14, 0x16, 0x00, 0x01]),
+        ("antiVox", 2, [0x14, 0x17, 0x00, 0x02]),
+        ("backlight", 255, [0x14, 0x19, 0x02, 0x55]),
+        ("autoNotch", 1, [0x16, 0x41, 0x01]),
+        ("compressor", 1, [0x16, 0x44, 0x01]),
+        ("monitor", 0, [0x16, 0x45, 0x00]),
+        ("vox", 1, [0x16, 0x46, 0x01]),
+        ("breakIn", 1, [0x16, 0x47, 0x01]),
+        ("manualNotch", 1, [0x16, 0x48, 0x01]),
+        ("lock", 1, [0x16, 0x50, 0x01]),
+        ("filterShape", 1, [0x16, 0x56, 0x01]),
+        ("notchWidth", 2, [0x16, 0x57, 0x02]),
+        ("attenuator", 1, [0x11, 0x20]),
+        ("ifFilterWidth", 25, [0x1A, 0x03, 0x25]),
+        ("vfoA", 0, [0x07, 0x00]),
+        ("vfoB", 0, [0x07, 0x01]),
+        ("vfoEqualise", 0, [0x07, 0xA0]),
+        ("vfoSwap", 0, [0x07, 0xB0]),
+    ] as [(String, Int, [UInt8])])
+    func sends(id: String, value: Int, body: [UInt8]) throws {
+        let f = try #require(cat[id])
+        #expect(f.setBody(value) == body)
+        // Readable features decode the radio's reply, which echoes the same bytes.
+        if f.isReadable {
+            let m = cat.match(reply: body)
+            #expect(m?.feature.id == id)
+            #expect(m?.value == value)
+        } else {
+            #expect(f.readBody == nil)
+        }
+    }
+
+    @Test func centredLevels() {
+        for id in ["pbtInner", "pbtOuter", "notchPosition", "apfPeak"] {
+            #expect(cat[id]?.centre == 128, "\(id)")
+        }
+        #expect(cat["afGain"]?.centre == nil)
+    }
+
+    @Test func choicesHaveTheRadiosNames() {
+        #expect(cat["breakIn"]?.describe(2) == "FULL")
+        #expect(cat["notchWidth"]?.describe(0) == "WIDE")
+        #expect(cat["filterShape"]?.describe(0) == "SHARP")
+    }
+}

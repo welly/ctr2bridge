@@ -1,6 +1,6 @@
 # Plan: data-driven CI-V command catalogue
 
-Status: steps 1-6 done (2026-12-09). Next: step 7 (batch 1 catalogue entries).
+Status: steps 1-7 done (2026-12-09; batch 1 untested on the radio). Next: step 8 (rough edges from the radio test).
 
 ## Why
 
