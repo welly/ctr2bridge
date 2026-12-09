@@ -1,6 +1,6 @@
 # Plan: data-driven CI-V command catalogue
 
-Status: steps 1-4 done (2026-12-09). Controls can name any catalogue feature, with `set` and `values`; the config is checked at start-up. Next: step 5 (raw CI-V action).
+Status: steps 1-5 done (2026-12-09). Next: step 6 (poll only what is mapped).
 
 ## Why
 

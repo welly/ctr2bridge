@@ -58,4 +58,6 @@ protocol RadioLink: AnyObject {
     func setXITOffset(_ hz: Int)
     func setXITEnabled(_ on: Bool)
     func setPTT(_ on: Bool)
+    /// Sends a raw command body (command, sub-command, data). For the "civ" action; never used for PTT.
+    func sendRaw(_ body: [UInt8])
 }

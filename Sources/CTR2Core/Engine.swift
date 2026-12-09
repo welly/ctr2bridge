@@ -26,6 +26,8 @@ final class Engine {
     private var bandMemory: [String: Int] = [:]
     private var bandMemoryMode: [String: RadioMode] = [:]
     private var pollTimer: DispatchSourceTimer?
+    /// Parsed `bytes` for each "civ" control, filled in by `checkControls`.
+    private var rawCommands: [MIDIMatch: [UInt8]] = [:]
 
     init(config: Config, link: RadioLink) {
         self.cfg = config
@@ -105,6 +107,11 @@ final class Engine {
             } else if action == .ptt {
                 // Momentary: transmit while held.
                 setTransmit(pressed)
+            } else if action == .civ {
+                if pressed, let body = rawCommands[ctl.midi] {
+                    link.sendRaw(body)
+                    Log.info("CI-V \(body.hex)\(ctl.name.map { "  (\($0))" } ?? "")")
+                }
             } else if pressed {
                 button(action)
             }
@@ -377,11 +384,18 @@ final class Engine {
         for ctl in cfg.controls {
             let what = "\(ctl.name ?? "\(ctl.midi.type.rawValue) \(ctl.midi.number)") (\"\(ctl.action.name)\")"
             switch ctl.action {
-            case .builtIn:
+            case .builtIn(let action):
                 if ctl.set != nil || ctl.values != nil {
                     problems.append("\(what): \"set\" and \"values\" only apply to radio features")
                 }
+                if action == .civ {
+                    if let p = Self.checkRaw(ctl.bytes) { problems.append("\(what): \(p)") }
+                    else if rawCommands[ctl.midi] == nil { rawCommands[ctl.midi] = parseHexBytes(ctl.bytes!) }
+                } else if ctl.bytes != nil {
+                    problems.append("\(what): \"bytes\" only applies to \"civ\"")
+                }
             case .feature(let id):
+                if ctl.bytes != nil { problems.append("\(what): \"bytes\" only applies to \"civ\"") }
                 guard let f = link.catalogue[id] else {
                     problems.append("\(what): unknown action. Built in: \(Action.allCases.map(\.rawValue).joined(separator: ", ")). "
                                     + "Radio features: \(link.catalogue.features.map(\.id).joined(separator: ", "))")
@@ -399,6 +413,19 @@ final class Engine {
             }
         }
         if !problems.isEmpty { throw EngineError.badControls(problems) }
+    }
+
+    /// Why a "civ" control's bytes can't be sent, or nil if they're fine.
+    static func checkRaw(_ bytes: String?) -> String? {
+        guard let bytes else { return "\"civ\" needs \"bytes\", e.g. \"bytes\": \"07 B0\"" }
+        guard let body = parseHexBytes(bytes) else { return "\"bytes\": \"\(bytes)\" isn't hex bytes (e.g. \"07 B0\")" }
+        if body.contains(CIV.preamble) || body.contains(CIV.end) {
+            return "\"bytes\": leave out the FE FE preamble, the addresses and FD; give only the command and data"
+        }
+        if body.count >= 2, body[0] == 0x1C, body[1] == 0x00 {
+            return "\"bytes\": 1C 00 is transmit/receive. Use \"ptt\" or \"pttToggle\", which have the safety timeout"
+        }
+        return nil
     }
 
     private static func allowed(_ f: CIVFeature) -> String {

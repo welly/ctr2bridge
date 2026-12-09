@@ -169,6 +169,7 @@ final class CIVSerialLink: RadioLink {
     func setXITOffset(_ hz: Int) { setRITOffset(hz) }
     func setXITEnabled(_ on: Bool) { send([0x21, 0x02, on ? 0x01 : 0x00]) }
     func setPTT(_ on: Bool) { send([0x1C, 0x00, on ? 0x01 : 0x00]) }
+    func sendRaw(_ body: [UInt8]) { send(body) }
 
     /// Used at shutdown: write an unkey frame immediately, bypassing the queue.
     func forceUnkey() {

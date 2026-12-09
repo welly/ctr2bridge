@@ -182,4 +182,5 @@ final class RigctldLink: RadioLink {
     func setXITOffset(_ hz: Int) { command("Z \(hz)") }
     func setXITEnabled(_ on: Bool) { command("U XIT \(on ? 1 : 0)") }
     func setPTT(_ on: Bool) { command("T \(on ? 1 : 0)") }
+    func sendRaw(_ body: [UInt8]) { unsupported("raw CI-V (\"civ\")") }
 }

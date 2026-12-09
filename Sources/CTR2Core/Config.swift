@@ -34,6 +34,8 @@ enum Action: String, Codable, CaseIterable {
     case ptt
     /// Press once to transmit, press again to return to receive.
     case pttToggle
+    /// Send the control's `bytes` as a CI-V command. The escape hatch for anything not in the catalogue.
+    case civ
 
     var isKnob: Bool {
         switch self {
@@ -140,6 +142,9 @@ struct ControlMapping: Codable {
     var set: ConfigValue?
     /// Choices and numbers: step through only these values (e.g. ["FAST", "SLOW"]).
     var values: [ConfigValue]?
+    /// For "civ": the command to send, as hex: command, sub-command and data, e.g. "07 B0" (VFO A/B swap).
+    /// The link adds the preamble, addresses and FD.
+    var bytes: String?
     /// Knobs only. Default WheelA.
     var encoder: EncoderMode?
     /// Multiplier for each knob click. Default 1.
@@ -205,4 +210,25 @@ func parseHexByte(_ s: String?, default d: UInt8) -> UInt8 {
     guard var s = s?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return d }
     if s.lowercased().hasPrefix("0x") { s = String(s.dropFirst(2)) }
     return UInt8(s, radix: 16) ?? d
+}
+
+/// Hex bytes from a config string: "07 B0", "07B0", "0x07, 0xB0". Two digits per byte, so a typo such as
+/// "07 B" is rejected rather than read as 07 0B. Nil if it isn't whole bytes of hex.
+func parseHexBytes(_ s: String) -> [UInt8]? {
+    let tokens = s.split(whereSeparator: { $0 == " " || $0 == "," }).map { t -> Substring in
+        t.lowercased().hasPrefix("0x") ? t.dropFirst(2) : t
+    }
+    var out: [UInt8] = []
+    for t in tokens {
+        guard !t.isEmpty, t.count % 2 == 0 else { return nil }
+        let padded = String(t)
+        var i = padded.startIndex
+        while i < padded.endIndex {
+            let j = padded.index(i, offsetBy: 2)
+            guard let b = UInt8(padded[i..<j], radix: 16) else { return nil }
+            out.append(b)
+            i = j
+        }
+    }
+    return out.isEmpty ? nil : out
 }

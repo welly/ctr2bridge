@@ -21,6 +21,8 @@ final class FakeLink: RadioLink {
     func setXITOffset(_ hz: Int) {}
     func setXITEnabled(_ on: Bool) {}
     func setPTT(_ on: Bool) { ptt.append(on) }
+    private(set) var raw: [[UInt8]] = []
+    func sendRaw(_ body: [UInt8]) { raw.append(body) }
 
     var lastSet: (String, Int)? { sets.last }
 }
@@ -247,4 +249,60 @@ struct ExistingConfigTests {
     func oldActionNamesStillMeanTheSameThing(name: String, expected: ControlAction) {
         #expect(ControlAction(name) == expected)
     }
+}
+
+@Suite("Raw CI-V action")
+struct RawCIVTests {
+    private func civ(_ bytes: String) -> String {
+        #"{ "name": "VFO swap", "midi": { "type": "note", "channel": 1, "number": 8 }, "action": "civ", "bytes": "\#(bytes)" }"#
+    }
+
+    @Test(arguments: [
+        ("07 B0", [0x07, 0xB0]), ("07B0", [0x07, 0xB0]), ("0x07, 0xB0", [0x07, 0xB0]),
+        ("1a 05 00 48 01", [0x1A, 0x05, 0x00, 0x48, 0x01]),
+    ] as [(String, [UInt8])])
+    func parsesHex(text: String, bytes: [UInt8]) {
+        #expect(parseHexBytes(text) == bytes)
+    }
+
+    @Test(arguments: ["", "zz", "07 B", "07B", "0x", "7"])
+    func rejectsWhatIsntHexBytes(text: String) {
+        #expect(parseHexBytes(text) == nil)
+    }
+
+    @Test func aButtonSendsTheBytesOnPressOnly() throws {
+        let h = try EngineHarness(civ("07 B0"))
+        h.press(8)
+        #expect(h.link.raw == [[0x07, 0xB0]])
+    }
+
+    @Test func refusesToKeyTheRadio() {
+        #expect(throws: EngineError.self) { try EngineHarness(civ("1C 00 01")) }
+        #expect(RawCheck.problem("1C 00 01")?.contains("ptt") == true)
+    }
+
+    @Test func refusesFramingBytes() {
+        #expect(RawCheck.problem("FE FE B6 E0 07 B0 FD")?.contains("preamble") == true)
+    }
+
+    @Test func needsBytes() throws {
+        #expect(RawCheck.problem(nil)?.contains("needs \"bytes\"") == true)
+        #expect(throws: EngineError.self) {
+            try EngineHarness(#"{ "midi": { "type": "note", "channel": 1, "number": 8 }, "action": "civ" }"#)
+        }
+    }
+
+    @Test func bytesOnlyGoWithCIV() {
+        #expect(throws: EngineError.self) {
+            try EngineHarness(#"{ "midi": { "type": "note", "channel": 1, "number": 8 }, "action": "agc", "bytes": "07 B0" }"#)
+        }
+    }
+
+    @Test func ATUTuneStillAllowed() {
+        #expect(RawCheck.problem("1C 01 02") == nil)
+    }
+}
+
+private enum RawCheck {
+    static func problem(_ bytes: String?) -> String? { Engine.checkRaw(bytes) }
 }
