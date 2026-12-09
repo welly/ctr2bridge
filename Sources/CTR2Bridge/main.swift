@@ -12,6 +12,9 @@ ctr2bridge: use a Lynovation CTR2 controller (CTR2-Dial MIDI mode) with an Icom 
   ctr2bridge quad export <port> <file.ctr2>
         Save the Quad's settings. <port> is the Quad's own serial port (e.g. /dev/cu.usbmodem14301), not the
         radio's. Start this first, then choose export on the Quad's Settings page.
+  ctr2bridge quad import <port> <file.ctr2>
+        Send a settings file to the Quad (replaces its settings; keep an export to go back to).
+        Start this first, then go to the Quad's Settings page and choose import.
   ctr2bridge quad write <config.json> <base.ctr2> <out.ctr2>
         Write the config's Quad layout (each control's "quad", "label" and encoder) into a copy of an export.
         Nothing is sent to the Quad.
@@ -110,6 +113,50 @@ func quadExport(port: String, file: String) {
     }
 }
 
+/// The Quad's screen text from raw terminal bytes: escape sequences and control characters removed.
+func screenText(_ bytes: [UInt8]) -> String {
+    let s = String(decoding: bytes, as: UTF8.self)
+        .replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[A-Za-z]", with: "\n", options: .regularExpression)
+    return s.components(separatedBy: .newlines)
+        .map { $0.filter { $0.isASCII && !$0.isNewline && ($0.asciiValue! >= 0x20) }.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty && !$0.allSatisfy { $0 == "=" } }
+        .joined(separator: "\n")
+}
+
+func quadImport(port: String, file: String) {
+    let path = (file as NSString).expandingTildeInPath
+    var heard: [UInt8] = []
+    do {
+        let data = Array(try Data(contentsOf: URL(fileURLWithPath: path)))
+        guard data.count < 64 * 1024 else { Log.error("\(file) is too big for a settings file."); exit(1) }
+        let settings = try QuadSettings(bytes: data)
+        guard settings.version == "v3.00.00" else {
+            Log.error("\(file) is for firmware \(settings.version ?? "?"); this was only worked out for v3.00.00."); exit(1)
+        }
+        let quad = try QuadSerialPort(path: port)
+        Log.info("Ready to send \(file) (\(data.count) bytes, map \(settings.activeMap) active). Waiting up to 3 minutes:")
+        Log.info("now go to the Quad's Settings page and choose import.")
+        try XModem.send(data, on: quad, startTimeout: 180, heard: { heard += $0 }) { done, total in
+            if done == 1 { Log.info("The Quad asked for the file. Sending \(total) blocks…") }
+            else if done == total || done % 10 == 0 { Log.info("\(done)/\(total)") }
+        }
+        Log.info("Sent. The Quad acknowledged the whole file.")
+        var after: [UInt8] = []
+        let end = Date().addingTimeInterval(3)
+        while end.timeIntervalSinceNow > 0 { after += (try? quad.read(max: 4096, timeout: 0.3)) ?? [] }
+        let text = screenText(after)
+        if !text.isEmpty { Log.info("The Quad says:\n\(text)") }
+        Log.info("Check the Quad's layout, then run `ctr2bridge monitor` to see what each control sends.")
+    } catch {
+        Log.error(error.localizedDescription)
+        let text = screenText(heard)
+        if !text.isEmpty { Log.info("While waiting, the Quad sent:\n\(text.split(separator: "\n").suffix(12).joined(separator: "\n"))") }
+        else if case XModemError.noReceiver = error { Log.info("The Quad sent nothing at all while waiting.") }
+        Log.info("Nothing was changed on the Quad unless it says otherwise.")
+        exit(1)
+    }
+}
+
 func quadWrite(configPath: String, base: String, out: String) {
     let outPath = (out as NSString).expandingTildeInPath
     let basePath = (base as NSString).expandingTildeInPath
@@ -153,6 +200,8 @@ case "actions":
     print(ActionReference.markdown(), terminator: "")
 case "quad" where args.count == 4 && args[1] == "export":
     quadExport(port: args[2], file: args[3])
+case "quad" where args.count == 4 && args[1] == "import":
+    quadImport(port: args[2], file: args[3])
 case "quad" where args.count == 5 && args[1] == "write":
     quadWrite(configPath: args[2], base: args[3], out: args[4])
 case "run" where args.count > 1:

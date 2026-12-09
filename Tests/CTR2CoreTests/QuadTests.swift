@@ -63,6 +63,29 @@ struct XModemTests {
         #expect(throws: XModemError.noSender) { try XModem.receive(on: port, startTimeout: 0.3) }
     }
 
+    @Test func sendWaitsThroughScreenTextAndResendsOnNAK() throws {
+        let port = FakePort()
+        port.incoming = Array("CTR2-Dial SETTINGS PAGE\r\n".utf8) + [0x15]   // text full of 'C's, then NAK
+        var acked = 0
+        port.onWrite = { bytes, p in
+            guard bytes.first == 0x01 || bytes == [0x04] else { return }
+            if bytes.first == 0x01 && acked == 0 { acked += 1; p.incoming += Array("C".utf8) + [0x15]; return }   // refuse once
+            p.incoming.append(0x06)
+        }
+        var heard: [UInt8] = []
+        try XModem.send(Array("hello".utf8), on: port, startTimeout: 5, heard: { heard += $0 })
+        #expect(String(decoding: heard, as: UTF8.self).hasPrefix("CTR2-Dial SETTINGS PAGE"))
+        #expect(port.written.filter { $0.first == 0x01 }.count == 2)   // sent twice: refused, then accepted
+        #expect(port.written.last == [0x04])
+    }
+
+    @Test func sendGivesUpWithoutARequest() {
+        let port = FakePort()
+        port.incoming = Array("CCCC".utf8)
+        #expect(throws: XModemError.noReceiver) { try XModem.send([1], on: port, startTimeout: 0.3) }
+        #expect(port.written.isEmpty)   // nothing sent to a Quad that didn't ask
+    }
+
     @Test func sendThenReceiveGivesTheSameBytes() throws {
         let file = Array((0..<300).map { UInt8($0 % 251) })
         let sender = FakePort()

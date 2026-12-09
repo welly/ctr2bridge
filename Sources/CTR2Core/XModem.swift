@@ -20,7 +20,7 @@ public enum XModemError: Error, LocalizedError, Equatable {
         case .timedOut: return "The transfer stopped part-way."
         case .cancelled: return "The Quad cancelled the transfer."
         case .tooManyErrors: return "Too many damaged blocks; the transfer was abandoned."
-        case .noReceiver: return "The Quad didn't ask for the file. Choose import on the Quad first."
+        case .noReceiver: return "The Quad didn't ask for the file (no NAK)."
         }
     }
 }
@@ -102,27 +102,28 @@ public enum XModem {
         }
     }
 
-    /// Send one file. Waits up to `startTimeout` seconds for the receiver's NAK.
+    /// Send one file. Waits up to `startTimeout` seconds for the receiver's NAK; other bytes before it (the
+    /// Quad's screen text) are passed to `heard` and otherwise ignored. 'C' (a CRC request) isn't supported.
     public static func send(_ data: [UInt8], on port: XModemPort, startTimeout: TimeInterval = 60,
+                            heard: (([UInt8]) -> Void)? = nil,
                             progress: ((Int, Int) -> Void)? = nil) throws {
-        func waitFor(_ t: TimeInterval) throws -> UInt8? {
+        /// The first of `wanted` to arrive within `t` seconds; everything else goes to `heard`.
+        func waitFor(_ wanted: Set<UInt8>, _ t: TimeInterval) throws -> UInt8? {
             let end = Date().addingTimeInterval(t)
             while end.timeIntervalSinceNow > 0 {
-                for b in try port.read(max: 1, timeout: min(end.timeIntervalSinceNow, 0.2)) {
-                    if b == NAK || b == ACK || b == CAN || b == UInt8(ascii: "C") { return b }
+                let got = try port.read(max: 256, timeout: min(end.timeIntervalSinceNow, 0.2))
+                if let i = got.firstIndex(where: wanted.contains) {
+                    if i > 0 { heard?(Array(got[..<i])) }
+                    return got[i]
                 }
+                if !got.isEmpty { heard?(got) }
             }
             return nil
         }
-        var first: UInt8?
-        let start = Date()
-        while first != NAK {
-            guard Date().timeIntervalSince(start) < startTimeout, let b = try waitFor(1) else {
-                if Date().timeIntervalSince(start) >= startTimeout { throw XModemError.noReceiver }
-                continue
-            }
-            if b == CAN { throw XModemError.cancelled }
-            first = b   // 'C' (CRC) isn't supported; keep waiting for NAK
+        switch try waitFor([NAK, CAN], startTimeout) {
+        case NAK?: break
+        case CAN?: throw XModemError.cancelled
+        default: throw XModemError.noReceiver
         }
         let blocks = stride(from: 0, to: max(data.count, 1), by: blockSize).map { i -> [UInt8] in
             var b = Array(data[i..<min(i + blockSize, data.count)])
@@ -135,7 +136,7 @@ public enum XModem {
             var tries = 0
             while true {
                 try port.write(packet)
-                let reply = try waitFor(10)
+                let reply = try waitFor([ACK, NAK, CAN], 10)
                 if reply == ACK { break }
                 if reply == CAN { throw XModemError.cancelled }
                 tries += 1
@@ -145,7 +146,7 @@ public enum XModem {
         }
         for _ in 0..<10 {
             try port.write([EOT])
-            if try waitFor(5) == ACK { return }
+            if try waitFor([ACK, NAK, CAN], 5) == ACK { return }
         }
         throw XModemError.timedOut
     }

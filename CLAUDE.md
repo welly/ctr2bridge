@@ -61,7 +61,7 @@ If it turns out there's no such message, the fallback idea is a **Flex API emula
 ```
 Package.swift                    library CTR2Core + executable "ctr2bridge" + CTR2CoreTests, macOS 13+
 Sources/CTR2Bridge/
-  main.swift       CLI only: monitor | ports | actions | run <config> [-v] | quad export <port> <file> | quad write <config> <base> <out>
+  main.swift       CLI only: monitor | ports | actions | run <config> [-v] | quad export <port> <file> | quad import <port> <file> | quad write <config> <base> <out>
 Sources/CTR2Core/
   Bridge.swift     public entry point: link + engine + MIDI input for one config
   MIDIInput.swift  CoreMIDI, all sources, UMP MIDI 1.0 parsing, reconnects on setup change
@@ -88,7 +88,7 @@ tools/configurator.html          visual configurator (also published as a claude
 
 1. **Test against the radio.** `cp config.example.json ~/ctr2.json`, set `link.port` to USB (B) from `ctr2bridge ports`, confirm the CI-V address on the radio, then `.build/debug/ctr2bridge run ~/ctr2.json -v`. Check VFO, volume, RIT, XIT. Test PTT last, into a dummy load or at low power.
 2. **Quad layout (owner, pending):** the owner is still deciding which knob/switch presses do what (knob short/long presses are assignable, by Button label). For each one: assign it on the Quad, run `ctr2bridge monitor` to get its note, add it to `~/ctr2.json`. Candidate actions: `stepCycle`/`stepDown`/`stepReset`, `ritClear`, `mode` with `"set"`, and any catalogue feature. Also: set Dial 101 (Knob A) to WheelA on the Quad, then change Knob A's `"encoder"` in `~/ctr2.json` to `WheelA` (the example config already has it). Still to decide: CC 112 (Zoom).
-3. **Phase 2:** `quad export` and `quad write` are done. Controls say where they are with `"quad"` and `"label"`; the writer patches a fresh export and changes nothing else (checked: describing the current layout reproduces each real export byte for byte). Next: `quad import` (XModem send is written and tested against the receiver, not yet against the Quad); try it with one small change first, keeping an export to restore. Then have the configurator emit `quad`/`label`.
+3. **Phase 2:** `quad export` and `quad write` are done. Controls say where they are with `"quad"` and `"label"`; the writer patches a fresh export and changes nothing else (checked: describing the current layout reproduces each real export byte for byte). `quad import` **works (tried 2026-12-09)**: start it, then choose import on the Quad's Settings page; the Quad sends NAK, takes the file and shows "Settings have been imported from PC". First test changed only Button 60's label (Btn60 → Import1) and the Quad showed it. Restore point: `~/ctr2-quad-export-2026-12-09g.ctr2`. Next: a real layout through `quad write` + `quad import`, checked with `monitor`. Then have the configurator emit `quad`/`label`.
 4. **Later:** CW keying from the Quad's paddle and key ports, sent as CI-V commands (never DTR/RTS), with PTT-style safeguards.
 
 Reference material (firmware v3.00.00, manuals, Lynn's sample `.ctr2` and `.map` files) came from Lynovation's `CTR2-Dial_v30000` download. It isn't in this repo.

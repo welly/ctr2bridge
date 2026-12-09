@@ -147,7 +147,16 @@ other map, macros, display options) stays as it was.
    ```
 
    It lists every change, and anything still set on the Quad that the config doesn't handle (a knob press left
-   over from earlier, say). Nothing is sent to the Quad: importing the file comes next.
+   over from earlier, say). Nothing is sent to the Quad at this step.
+
+4. Send it to the Quad. Start the import first, **then** go to the Quad's Settings page and choose import:
+
+   ```bash
+   ctr2bridge quad import /dev/cu.usbmodem14301 ~/quad-new.ctr2
+   ```
+
+   This replaces the Quad's settings. To go back, import your backup the same way. Then check each control with
+   `ctr2bridge monitor`.
 
 The file format is described in [docs/ctr2-settings-format.md](docs/ctr2-settings-format.md).
 

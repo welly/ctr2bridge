@@ -1,10 +1,15 @@
 # CTR2-Dial `.CTR2` settings file (firmware v3.00.00)
 
 Decoded from the owner's exports of 2026-12-09, checked against the layout measured with `ctr2bridge monitor`
-the same day and against one-change exports (each changes one setting on the Quad, then compares). **Confirmed** means a measured value matches; **likely** means it fits the pattern but nothing
-measured proves it. Not yet tried: importing a file.
+the same day and against one-change exports (each changes one setting on the Quad, then compares). Importing
+a file written this way works: the Quad took a copy of an export with one Button label changed and showed it. **Confirmed** means a measured value matches; **likely** means it fits the pattern but nothing
+measured proves it.
 
 ## Transfer
+
+- **Import:** start the sender first, then choose import on the Quad's Settings page. The Quad sends NAK
+  (checksum mode), takes the file, then shows "Import Status - Imported Init data file / Settings have been
+  imported from PC".
 
 - **Start the receiver first.** When you choose export on the Quad it starts sending at once; with no answer it
   repeats block 1 for a few seconds, then cancels (CAN CAN CAN).
