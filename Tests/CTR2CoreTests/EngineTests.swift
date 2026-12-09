@@ -10,7 +10,8 @@ final class FakeLink: RadioLink {
     private(set) var ptt: [Bool] = []
 
     func start() throws {}
-    func requestState() {}
+    private(set) var stateRequests: [[String]] = []
+    func requestState(features: [String]) { stateRequests.append(features) }
     func requestFrequencyAndMode() {}
     func setFrequency(_ hz: Int) {}
     func setMode(_ mode: RadioMode, filter: Int?) {}
@@ -305,4 +306,39 @@ struct RawCIVTests {
 
 private enum RawCheck {
     static func problem(_ bytes: String?) -> String? { Engine.checkRaw(bytes) }
+}
+
+@Suite("Polling only what's mapped")
+struct PollingTests {
+    private func ctl(_ n: Int, _ action: String, _ extra: String = "") -> String {
+        #"{ "midi": { "type": "note", "channel": 1, "number": \#(n) }, "action": "\#(action)"\#(extra) }"#
+    }
+
+    @Test func readsEachUsedFeatureOnceInConfigOrder() throws {
+        let h = try EngineHarness([
+            #"{ "midi": { "type": "cc", "channel": 1, "number": 100 }, "action": "tune", "encoder": "WheelA" }"#,
+            #"{ "midi": { "type": "cc", "channel": 1, "number": 101 }, "action": "afGain", "encoder": "WheelA" }"#,
+            ctl(1, "agc"),
+            ctl(2, "atuTune"),                         // momentary: nothing to read
+            ctl(3, "agc", #", "set": "FAST""#),        // second control on the same feature
+            #"{ "midi": { "type": "cc", "channel": 1, "number": 102 }, "action": "keySpeed", "encoder": "WheelA" }"#,
+            ctl(4, "civ", #", "bytes": "07 B0""#),
+            ctl(5, "ptt"),
+        ].joined(separator: ","))
+        #expect(h.engine.polledFeatures == ["afGain", "agc", "keySpeed"])
+        #expect(h.link.stateRequests == [["afGain", "agc", "keySpeed"]])
+    }
+
+    @Test func theExampleConfigOnlyReadsAFGain() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("config.example.json")
+        let cfg = try Config.load(path: url.path)
+        #expect(Engine.featuresToPoll(cfg.controls, catalogue: .ic7300MK2) == ["afGain"])
+    }
+
+    @Test func theCIVPollAlwaysReadsFrequencyModeAndRIT() {
+        let q = CIVSerialLink.stateQueries(features: ["agc", "atuTune", "nonsense"], catalogue: .ic7300MK2)
+        #expect(q == [[0x03], [0x04], [0x16, 0x12], [0x21, 0x00], [0x21, 0x01], [0x21, 0x02]])
+    }
 }

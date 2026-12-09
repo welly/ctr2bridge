@@ -26,6 +26,8 @@ final class Engine {
     private var bandMemory: [String: Int] = [:]
     private var bandMemoryMode: [String: RadioMode] = [:]
     private var pollTimer: DispatchSourceTimer?
+    /// Features some control uses: the only ones the full poll reads.
+    private(set) var polledFeatures: [String] = []
     /// Parsed `bytes` for each "civ" control, filled in by `checkControls`.
     private var rawCommands: [MIDIMatch: [UInt8]] = [:]
 
@@ -38,9 +40,11 @@ final class Engine {
 
     func start() throws {
         try checkControls()
+        polledFeatures = Self.featuresToPoll(cfg.controls, catalogue: link.catalogue)
         link.onUpdate = { [weak self] u in self?.q.async { self?.apply(u) } }
         try link.start()
-        link.requestState()
+        link.requestState(features: polledFeatures)
+        Log.debug("Polling: \(polledFeatures.isEmpty ? "frequency, mode and RIT/XIT only" : polledFeatures.joined(separator: ", "))")
         Log.info("Tuning step \(stepLabel(steps[stepIndex]))")
 
         if let secs = cfg.pollSeconds, secs > 0 {
@@ -52,7 +56,7 @@ final class Engine {
                 ticks += 1
                 // Frequency/mode every tick; everything else (levels, NB/NR, RIT...) every 5th,
                 // so knobs carry on from values changed on the front panel or by other apps.
-                if ticks % 5 == 0 { self.link.requestState() } else { self.link.requestFrequencyAndMode() }
+                if ticks % 5 == 0 { self.link.requestState(features: self.polledFeatures) } else { self.link.requestFrequencyAndMode() }
             }
             t.resume()
             pollTimer = t
@@ -373,6 +377,23 @@ final class Engine {
         case .momentary: Log.info(f.name)
         default: Log.info("\(f.name) \(f.describe(v))")
         }
+    }
+
+    /// The readable features the controls use, in config order, each once. Key speed and CW pitch are
+    /// built-in knobs but carry on from the radio's value, so they're read too.
+    static func featuresToPoll(_ controls: [ControlMapping], catalogue: CIVCatalogue) -> [String] {
+        var out: [String] = []
+        for ctl in controls {
+            let id: String
+            switch ctl.action {
+            case .feature(let f): id = f
+            case .builtIn(.keySpeed): id = "keySpeed"
+            case .builtIn(.cwPitch): id = "cwPitch"
+            case .builtIn: continue
+            }
+            if catalogue[id]?.isReadable == true, !out.contains(id) { out.append(id) }
+        }
+        return out
     }
 
     // MARK: - Checking the config

@@ -17,7 +17,7 @@ A macOS command-line app (Swift Package, CoreMIDI) that lets a **Lynovation CTR2
 - **The bridge uses USB (B)**: the MK2's USB-C port has two virtual COM ports, and USB (B) is set to CI-V (`MENU > SET > Connectors > USB (B) Function = CI-V`). No extra cable and no REMOTE jack. The owner explicitly rejected the extra cable.
 - CI-V address: **B6h**, confirmed on the radio 2026-12-09. Baud 115200.
 - On macOS the radio appears as two `/dev/cu.usbmodem…` ports. USB (B) is normally the higher-numbered one.
-- The bridge **polls** the radio (frequency and mode every `pollSeconds`, the full state every 5th poll), so it doesn't depend on CI-V Transceive.
+- The bridge **polls** the radio (frequency and mode every `pollSeconds`; every 5th poll also RIT/XIT and the catalogue features some control uses), so it doesn't depend on CI-V Transceive.
 - **CW keying is planned for later**: making the Quad's paddle and key ports work through the bridge. Not implemented yet; for now the owner's paddle plugs into the radio's KEY jack.
 - **PTT is wanted** (for a future desktop mic). It is implemented with safeguards: a timeout (`pttTimeoutSeconds`, default 180), unkey when MIDI devices change, and unkey on quit **only if the bridge keyed the radio**. Keep all of these.
 - Never assign USB SEND or USB Keying to USB (B) DTR/RTS (opening the port could key the radio). This is in the README.

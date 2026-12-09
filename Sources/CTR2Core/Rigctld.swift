@@ -115,9 +115,9 @@ final class RigctldLink: RadioLink {
         if warned.insert(what).inserted { Log.info("rigctld link: \(what) is not supported (CI-V link only)") }
     }
 
-    func requestState() {
+    func requestState(features: [String]) {
         requestFrequencyAndMode()
-        for id in Self.hamlib.keys.sorted() { read(id) }
+        for id in features where Self.hamlib[id] != nil { read(id) }
         command("j") { [weak self] r in
             if let v = Self.value(r, key: "RIT").flatMap(Int.init) { self?.onUpdate?(.ritOffset(v)) }
         }

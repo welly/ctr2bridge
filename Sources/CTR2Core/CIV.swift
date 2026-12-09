@@ -129,12 +129,16 @@ final class CIVSerialLink: RadioLink {
         }
     }
 
-    func requestState() {
-        requestFrequencyAndMode()
-        for f in catalogue.features { if let body = f.readBody { send(body) } }
-        send([0x21, 0x00])  // RIT offset
-        send([0x21, 0x01])  // RIT on/off
-        send([0x21, 0x02])  // ΔTX (XIT) on/off
+    func requestState(features: [String]) {
+        for body in Self.stateQueries(features: features, catalogue: catalogue) { send(body) }
+    }
+
+    /// The commands a full poll sends, in order.
+    static func stateQueries(features: [String], catalogue: CIVCatalogue) -> [[UInt8]] {
+        var out: [[UInt8]] = [[0x03], [0x04]]                  // frequency, mode
+        for id in features { if let body = catalogue[id]?.readBody { out.append(body) } }
+        out += [[0x21, 0x00], [0x21, 0x01], [0x21, 0x02]]      // RIT offset, RIT on/off, ΔTX on/off
+        return out
     }
 
     func requestFrequencyAndMode() {

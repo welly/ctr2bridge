@@ -1,6 +1,6 @@
 # Plan: data-driven CI-V command catalogue
 
-Status: steps 1-5 done (2026-12-09). Next: step 6 (poll only what is mapped).
+Status: steps 1-6 done (2026-12-09). Next: step 7 (batch 1 catalogue entries).
 
 ## Why
 

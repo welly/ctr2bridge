@@ -43,8 +43,9 @@ protocol RadioLink: AnyObject {
     /// The features this radio has: ids, names and value kinds.
     var catalogue: CIVCatalogue { get }
     func start() throws
-    /// Frequency, mode, RIT/ΔTX and every readable feature.
-    func requestState()
+    /// Frequency, mode, RIT/ΔTX and the given features (the ones some control uses). Unreadable or
+    /// unknown ids are skipped.
+    func requestState(features: [String])
     func requestFrequencyAndMode()
     func setFrequency(_ hz: Int)
     func setMode(_ mode: RadioMode, filter: Int?)
