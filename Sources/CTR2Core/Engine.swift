@@ -10,12 +10,11 @@ final class Engine {
     private var frequency: Int?
     private var mode: RadioMode?
     private var filter: Int?
-    private var levels: [Level: Int] = [:]
-    private var functions: [RadioFunction: Int] = [:]
+    /// Catalogued features by id ("afGain", "agc", "split"...), in the catalogue's units.
+    private var values: [String: Int] = [:]
     private var ritOffset = 0
     private var ritOn = false
     private var xitOn = false
-    private var splitOn = false
 
     // Local state
     private let steps: [Int]
@@ -67,12 +66,10 @@ final class Engine {
         case .mode(let m, let fil):
             mode = m
             if let fil { filter = fil }
-        case .level(let l, let v): levels[l] = v
-        case .function(let f, let v): functions[f] = v
+        case .feature(let id, let v): values[id] = v
         case .ritOffset(let v): ritOffset = v
         case .ritEnabled(let on): ritOn = on
         case .xitEnabled(let on): xitOn = on
-        case .split(let on): splitOn = on
         }
     }
 
@@ -80,6 +77,11 @@ final class Engine {
 
     func handle(_ ev: MIDIEvent) {
         q.async { self.process(ev) }
+    }
+
+    /// Waits until every event and radio update queued so far has been handled. For tests.
+    func waitUntilIdle() {
+        q.sync {}
     }
 
     private func process(_ ev: MIDIEvent) {
@@ -134,7 +136,7 @@ final class Engine {
             scheduleTuneFlush()
 
         case .afGain, .rfGain, .rfPower, .nrLevel, .pbtInner, .pbtOuter:
-            let level = Level(rawValue: ctl.action.rawValue)!
+            let id = ctl.action.rawValue
             let new: Int
             if isAbsolute {
                 // An absolute knob sets the level directly from its position.
@@ -142,27 +144,27 @@ final class Engine {
                 new = pos * 255 / 127
             } else {
                 guard d != 0 else { return }
-                let fallback = (level == .pbtInner || level == .pbtOuter) ? 128 : 0
-                new = clamp((levels[level] ?? fallback) + d * levelStep, 0, 255)
+                let fallback = (ctl.action == .pbtInner || ctl.action == .pbtOuter) ? 128 : 0
+                new = clamp((values[id] ?? fallback) + d * levelStep, 0, 255)
             }
-            levels[level] = new
-            link.setLevel(level, new)
-            Log.info("\(label(level)) \(describe(level, new))")
+            values[id] = new
+            link.set(id, new)
+            Log.info("\(name(id)) \(describeLevel(id, new))")
 
         case .keySpeed:
             guard d != 0 else { return }
-            let wpm = clamp(wpmFrom(levels[.keySpeed] ?? 64) + d, 6, 48)
+            let wpm = clamp(wpmFrom(values["keySpeed"] ?? 64) + d, 6, 48)
             let v = Int((Double(wpm - 6) * 255 / 42).rounded())
-            levels[.keySpeed] = v
-            link.setLevel(.keySpeed, v)
+            values["keySpeed"] = v
+            link.set("keySpeed", v)
             Log.info("Key speed \(wpm) wpm")
 
         case .cwPitch:
             guard d != 0 else { return }
-            let hz = clamp(pitchFrom(levels[.cwPitch] ?? 128) + d * 5, 300, 900)
+            let hz = clamp(pitchFrom(values["cwPitch"] ?? 128) + d * 5, 300, 900)
             let v = Int((Double(hz - 300) * 255 / 600).rounded())
-            levels[.cwPitch] = v
-            link.setLevel(.cwPitch, v)
+            values["cwPitch"] = v
+            link.set("cwPitch", v)
             Log.info("CW pitch \(hz) Hz")
 
         case .rit, .xit:
@@ -245,28 +247,21 @@ final class Engine {
             Log.info("Filter FIL\(next)")
 
         case .noiseBlanker, .noiseReduction:
-            let f: RadioFunction = action == .noiseBlanker ? .noiseBlanker : .noiseReduction
-            let v = (functions[f] ?? 0) == 0 ? 1 : 0
-            functions[f] = v
-            link.setFunction(f, v)
-            Log.info("\(f == .noiseBlanker ? "NB" : "NR") \(v == 1 ? "on" : "off")")
+            toggle(action.rawValue)
+
+        case .split:
+            toggle("split")
 
         case .preampCycle:
-            let v = ((functions[.preamp] ?? 0) + 1) % 3
-            functions[.preamp] = v
-            link.setFunction(.preamp, v)
-            Log.info(["Preamp off", "P.AMP1", "P.AMP2"][v])
+            cycle("preamp")
 
         case .agcCycle:
-            let v = ((functions[.agc] ?? 1) % 3) + 1
-            functions[.agc] = v
-            link.setFunction(.agc, v)
-            Log.info("AGC " + ["", "FAST", "MID", "SLOW"][v])
+            cycle("agc")
 
         case .pbtReset:
-            levels[.pbtInner] = 128; levels[.pbtOuter] = 128
-            link.setLevel(.pbtInner, 128)
-            link.setLevel(.pbtOuter, 128)
+            values["pbtInner"] = 128; values["pbtOuter"] = 128
+            link.set("pbtInner", 128)
+            link.set("pbtOuter", 128)
             Log.info("Twin PBT centred")
 
         case .ritToggle:
@@ -284,13 +279,8 @@ final class Engine {
             link.setRITOffset(0)
             Log.info("RIT/XIT offset cleared")
 
-        case .split:
-            splitOn.toggle()
-            link.setSplit(splitOn)
-            Log.info("Split \(splitOn ? "on" : "off")")
-
         case .atuTune:
-            link.atuTune()
+            link.set("atuTune", 0)
             Log.info("ATU tune started")
 
         case .pttToggle:
@@ -299,6 +289,24 @@ final class Engine {
         default:
             break
         }
+    }
+
+    /// Flips an on/off feature.
+    private func toggle(_ id: String) {
+        let v = (values[id] ?? 0) == 0 ? 1 : 0
+        values[id] = v
+        link.set(id, v)
+        Log.info("\(name(id)) \(link.catalogue[id]?.describe(v) ?? "\(v)")")
+    }
+
+    /// Moves a choice feature to its next value, wrapping round. An unknown value counts as the first.
+    private func cycle(_ id: String) {
+        guard let f = link.catalogue[id] else { return }
+        let count = f.valueRange.upperBound + 1
+        let v = ((values[id] ?? 0) + 1) % count
+        values[id] = v
+        link.set(id, v)
+        Log.info("\(f.name) \(f.describe(v))")
     }
 
     // MARK: - PTT
@@ -389,22 +397,11 @@ final class Engine {
     private func wpmFrom(_ v: Int) -> Int { 6 + Int((Double(v) * 42 / 255).rounded()) }
     private func pitchFrom(_ v: Int) -> Int { 300 + Int((Double(v) * 600 / 255 / 5).rounded()) * 5 }
 
-    private func label(_ l: Level) -> String {
-        switch l {
-        case .afGain: return "AF gain"
-        case .rfGain: return "RF gain"
-        case .rfPower: return "RF power"
-        case .nrLevel: return "NR level"
-        case .pbtInner: return "PBT inner"
-        case .pbtOuter: return "PBT outer"
-        case .keySpeed: return "Key speed"
-        case .cwPitch: return "CW pitch"
-        }
-    }
+    private func name(_ id: String) -> String { link.catalogue[id]?.name ?? id }
 
-    private func describe(_ l: Level, _ v: Int) -> String {
-        switch l {
-        case .pbtInner, .pbtOuter: return "\(v - 128 >= 0 ? "+" : "")\(v - 128)"
+    private func describeLevel(_ id: String, _ v: Int) -> String {
+        switch id {
+        case "pbtInner", "pbtOuter": return "\(v - 128 >= 0 ? "+" : "")\(v - 128)"
         default: return "\(Int((Double(v) * 100 / 255).rounded()))%"
         }
     }

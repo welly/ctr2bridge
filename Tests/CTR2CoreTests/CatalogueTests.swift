@@ -106,18 +106,16 @@ struct IC7300MK2CatalogueTests {
         #expect(Set(commands).count == commands.count)
     }
 
-    // Until the engine moves to the catalogue (plan steps 3-4), it must agree with the old enums.
-    @Test func agreesWithTheOldLevelCodes() {
-        for l in Level.allCases {
-            #expect(cat[l.rawValue]?.command == [0x14, l.civSub], "\(l.rawValue)")
-            #expect(cat[l.rawValue]?.kind == .level)
-        }
-    }
-
-    @Test func agreesWithTheOldFunctionCodes() {
-        for f in RadioFunction.allCases {
-            #expect(cat[f.rawValue]?.command == [0x16, f.civSub], "\(f.rawValue)")
-        }
+    // The commands the bridge used before the catalogue existed (all used against the radio on 2026-12-09).
+    @Test(arguments: [
+        ("afGain", [0x14, 0x01]), ("rfGain", [0x14, 0x02]), ("nrLevel", [0x14, 0x06]),
+        ("pbtInner", [0x14, 0x07]), ("pbtOuter", [0x14, 0x08]), ("cwPitch", [0x14, 0x09]),
+        ("rfPower", [0x14, 0x0A]), ("keySpeed", [0x14, 0x0C]),
+        ("preamp", [0x16, 0x02]), ("agc", [0x16, 0x12]), ("noiseBlanker", [0x16, 0x22]),
+        ("noiseReduction", [0x16, 0x40]), ("split", [0x0F]), ("atuTune", [0x1C, 0x01]),
+    ] as [(String, [UInt8])])
+    func keepsTheOriginalCommands(id: String, command: [UInt8]) {
+        #expect(cat[id]?.command == command)
     }
 
     @Test func survivesAJSONRoundTrip() throws {

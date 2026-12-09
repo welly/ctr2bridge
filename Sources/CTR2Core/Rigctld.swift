@@ -2,9 +2,11 @@ import Foundation
 import Network
 
 /// Alternative link: a Hamlib rigctld (or anything speaking its protocol) that already owns the radio.
-/// Supports the core controls; PBT, CW pitch, filter selection, preamp and AGC are CI-V only.
+/// Supports the core controls (see `hamlib`); everything else in the catalogue is CI-V only.
 final class RigctldLink: RadioLink {
     var onUpdate: ((RadioUpdate) -> Void)?
+    /// Value kinds and names come from the Icom catalogue; only the ids in `hamlib` below can be used.
+    let catalogue: CIVCatalogue = .ic7300MK2
 
     private let host: String
     private let port: UInt16
@@ -80,16 +82,26 @@ final class RigctldLink: RadioLink {
         return nil
     }
 
-    private static func hamlibLevel(_ l: Level) -> String? {
-        switch l {
-        case .afGain: return "AF"
-        case .rfGain: return "RF"
-        case .rfPower: return "RFPOWER"
-        case .nrLevel: return "NR"
-        case .keySpeed: return "KEYSPD"
-        default: return nil
-        }
+    /// How each supported catalogue id maps to Hamlib. Levels are 0...1 floats in Hamlib, except key speed (WPM).
+    private enum Hamlib {
+        case level(String)
+        case keySpeed
+        case function(String)
+        case split
+        case tune
     }
+
+    private static let hamlib: [String: Hamlib] = [
+        "afGain": .level("AF"),
+        "rfGain": .level("RF"),
+        "rfPower": .level("RFPOWER"),
+        "nrLevel": .level("NR"),
+        "keySpeed": .keySpeed,
+        "noiseBlanker": .function("NB"),
+        "noiseReduction": .function("NR"),
+        "split": .split,
+        "atuTune": .tune,
+    ]
 
     private static func hamlibMode(_ m: RadioMode) -> String {
         switch m {
@@ -105,19 +117,7 @@ final class RigctldLink: RadioLink {
 
     func requestState() {
         requestFrequencyAndMode()
-        for l in Level.allCases {
-            guard let name = Self.hamlibLevel(l) else { continue }
-            command("l \(name)") { [weak self] r in
-                guard let v = Self.value(r, key: name).flatMap(Double.init) else { return }
-                let n = l == .keySpeed ? Int(((v - 6) * 255 / 42).rounded()) : Int((v * 255).rounded())
-                self?.onUpdate?(.level(l, n))
-            }
-        }
-        for (f, name) in [(RadioFunction.noiseBlanker, "NB"), (.noiseReduction, "NR")] {
-            command("u \(name)") { [weak self] r in
-                if let v = Self.value(r, key: name).flatMap(Int.init) { self?.onUpdate?(.function(f, v)) }
-            }
-        }
+        for id in Self.hamlib.keys.sorted() { read(id) }
         command("j") { [weak self] r in
             if let v = Self.value(r, key: "RIT").flatMap(Int.init) { self?.onUpdate?(.ritOffset(v)) }
         }
@@ -141,20 +141,39 @@ final class RigctldLink: RadioLink {
         command("M \(Self.hamlibMode(mode)) 0")
     }
 
-    func setLevel(_ level: Level, _ value: Int) {
-        guard let name = Self.hamlibLevel(level) else { unsupported(level.rawValue); return }
-        if level == .keySpeed {
-            command("L KEYSPD \(6 + Int((Double(value) * 42 / 255).rounded()))")
-        } else {
-            command(String(format: "L %@ %.3f", name, Double(value) / 255))
+    func set(_ id: String, _ value: Int) {
+        switch Self.hamlib[id] {
+        case .level(let name)?: command(String(format: "L %@ %.3f", name, Double(value) / 255))
+        case .keySpeed?: command("L KEYSPD \(6 + Int((Double(value) * 42 / 255).rounded()))")
+        case .function(let name)?: command("U \(name) \(value == 0 ? 0 : 1)")
+        case .split?: command("S \(value == 0 ? 0 : 1) VFOB")
+        case .tune?: command("G TUNE")
+        case nil: unsupported(id)
         }
     }
 
-    func setFunction(_ function: RadioFunction, _ value: Int) {
-        switch function {
-        case .noiseBlanker: command("U NB \(value)")
-        case .noiseReduction: command("U NR \(value)")
-        default: unsupported(function.rawValue)
+    func read(_ id: String) {
+        switch Self.hamlib[id] {
+        case .level(let name)?:
+            command("l \(name)") { [weak self] r in
+                guard let v = Self.value(r, key: name).flatMap(Double.init) else { return }
+                self?.onUpdate?(.feature(id, Int((v * 255).rounded())))
+            }
+        case .keySpeed?:
+            command("l KEYSPD") { [weak self] r in
+                guard let v = Self.value(r, key: "KEYSPD").flatMap(Double.init) else { return }
+                self?.onUpdate?(.feature(id, Int(((v - 6) * 255 / 42).rounded())))
+            }
+        case .function(let name)?:
+            command("u \(name)") { [weak self] r in
+                if let v = Self.value(r, key: name).flatMap(Int.init) { self?.onUpdate?(.feature(id, v == 0 ? 0 : 1)) }
+            }
+        case .split?:
+            command("s") { [weak self] r in
+                if let v = Self.value(r, key: "Split").flatMap(Int.init) { self?.onUpdate?(.feature(id, v == 0 ? 0 : 1)) }
+            }
+        case .tune?, nil:
+            break
         }
     }
 
@@ -162,7 +181,5 @@ final class RigctldLink: RadioLink {
     func setRITEnabled(_ on: Bool) { command("U RIT \(on ? 1 : 0)") }
     func setXITOffset(_ hz: Int) { command("Z \(hz)") }
     func setXITEnabled(_ on: Bool) { command("U XIT \(on ? 1 : 0)") }
-    func setSplit(_ on: Bool) { command("S \(on ? 1 : 0) VFOB") }
-    func atuTune() { command("G TUNE") }
     func setPTT(_ on: Bool) { command("T \(on ? 1 : 0)") }
 }

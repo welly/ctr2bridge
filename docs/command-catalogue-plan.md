@@ -1,6 +1,6 @@
 # Plan: data-driven CI-V command catalogue
 
-Status: steps 1-2 done (2026-12-09: CTR2Core library and tests; `Catalogue.swift` + `IC7300MK2.swift`, not yet used by the engine). Next: step 3.
+Status: steps 1-3 done (2026-12-09). Both links and the engine use the catalogue; actions are still the fixed `Action` list. Next: step 4.
 
 ## Why
 

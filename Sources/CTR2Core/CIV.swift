@@ -63,6 +63,7 @@ enum CIV {
 /// or a CI-V cable on the REMOTE jack.
 final class CIVSerialLink: RadioLink {
     var onUpdate: ((RadioUpdate) -> Void)?
+    let catalogue: CIVCatalogue
 
     private let path: String
     private let baud: Int
@@ -73,8 +74,11 @@ final class CIVSerialLink: RadioLink {
     private let ioQueue = DispatchQueue(label: "civ.io")
     private let writeQueue = DispatchQueue(label: "civ.write")
     private var rx: [UInt8] = []
+    private var warned = Set<String>()
 
-    init(port: String, baud: Int, radioAddress: UInt8, controllerAddress: UInt8) {
+    init(port: String, baud: Int, radioAddress: UInt8, controllerAddress: UInt8,
+         catalogue: CIVCatalogue = .ic7300MK2) {
+        self.catalogue = catalogue
         self.path = port
         self.baud = baud
         self.radio = radioAddress
@@ -127,9 +131,7 @@ final class CIVSerialLink: RadioLink {
 
     func requestState() {
         requestFrequencyAndMode()
-        for l in Level.allCases { send([0x14, l.civSub]) }
-        for f in RadioFunction.allCases { send([0x16, f.civSub]) }
-        send([0x0F])        // split
+        for f in catalogue.features { if let body = f.readBody { send(body) } }
         send([0x21, 0x00])  // RIT offset
         send([0x21, 0x01])  // RIT on/off
         send([0x21, 0x02])  // ΔTX (XIT) on/off
@@ -147,15 +149,25 @@ final class CIVSerialLink: RadioLink {
         else { send([0x06, mode.civCode]) }
     }
 
-    func setLevel(_ level: Level, _ value: Int) { send([0x14, level.civSub] + CIV.encodeLevel(value)) }
-    func setFunction(_ function: RadioFunction, _ value: Int) { send([0x16, function.civSub, UInt8(value)]) }
+    func set(_ id: String, _ value: Int) {
+        guard let f = catalogue[id] else { unknown(id); return }
+        send(f.setBody(value))
+    }
+
+    func read(_ id: String) {
+        guard let f = catalogue[id] else { unknown(id); return }
+        if let body = f.readBody { send(body) }
+    }
+
+    private func unknown(_ id: String) {
+        if warned.insert(id).inserted { Log.error("CI-V: \"\(id)\" isn't in this radio's catalogue") }
+    }
+
     func setRITOffset(_ hz: Int) { send([0x21, 0x00] + CIV.encodeRIT(hz)) }
     func setRITEnabled(_ on: Bool) { send([0x21, 0x01, on ? 0x01 : 0x00]) }
     // Icom radios keep one offset for both RIT and ΔTX, so XIT writes the same register.
     func setXITOffset(_ hz: Int) { setRITOffset(hz) }
     func setXITEnabled(_ on: Bool) { send([0x21, 0x02, on ? 0x01 : 0x00]) }
-    func setSplit(_ on: Bool) { send([0x0F, on ? 0x01 : 0x00]) }
-    func atuTune() { send([0x1C, 0x01, 0x02]) }
     func setPTT(_ on: Bool) { send([0x1C, 0x00, on ? 0x01 : 0x00]) }
 
     /// Used at shutdown: write an unkey frame immediately, bypassing the queue.
@@ -170,7 +182,7 @@ final class CIVSerialLink: RadioLink {
 
     private func readAvailable() {
         var buf = [UInt8](repeating: 0, count: 512)
-        let n = buf.withUnsafeMutableBytes { read(fd, $0.baseAddress, 512) }
+        let n = buf.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, 512) }
         guard n > 0 else { return }
         rx.append(contentsOf: buf[0..<n])
         parseFrames()
@@ -200,34 +212,31 @@ final class CIVSerialLink: RadioLink {
         // Ignore our own frames echoed on the bus, and traffic between other devices.
         guard from == radio, to == me || to == 0x00 else { return }
         Log.debug("CI-V << \(frame.hex)")
-        let cmd = frame[4]
-        let data = Array(frame[5..<(frame.count - 1)])
+        let body = Array(frame[4..<(frame.count - 1)])
+        if body == [CIV.ng] { Log.debug("CI-V: radio rejected a command (NG)") }
+        for u in Self.decode(body, catalogue: catalogue) { onUpdate?(u) }
+    }
 
+    /// Turns a reply body (command, sub-command and data; no preamble, addresses or FD) into updates.
+    static func decode(_ body: [UInt8], catalogue: CIVCatalogue) -> [RadioUpdate] {
+        guard let cmd = body.first else { return [] }
+        let data = Array(body.dropFirst())
         switch cmd {
         case 0x00, 0x03:
-            if data.count >= 5 { onUpdate?(.frequency(CIV.decodeFrequency(data.prefix(5)))) }
+            return data.count >= 5 ? [.frequency(CIV.decodeFrequency(data.prefix(5)))] : []
         case 0x01, 0x04:
-            if let first = data.first, let m = RadioMode(civCode: first) {
-                onUpdate?(.mode(m, filter: data.count > 1 ? Int(data[1]) : nil))
-            }
-        case 0x14:
-            if data.count >= 3, let l = Level(civSub: data[0]) {
-                onUpdate?(.level(l, CIV.decodeLevel(data[1], data[2])))
-            }
-        case 0x16:
-            if data.count >= 2, let f = RadioFunction(civSub: data[0]) {
-                onUpdate?(.function(f, Int(data[1])))
-            }
-        case 0x0F:
-            if let v = data.first, v <= 1 { onUpdate?(.split(v == 1)) }
+            guard let first = data.first, let m = RadioMode(civCode: first) else { return [] }
+            return [.mode(m, filter: data.count > 1 ? Int(data[1]) : nil)]
         case 0x21:
-            if data.first == 0x00, data.count >= 4 { onUpdate?(.ritOffset(CIV.decodeRIT(Array(data[1...])))) }
-            if data.first == 0x01, data.count >= 2 { onUpdate?(.ritEnabled(data[1] == 0x01)) }
-            if data.first == 0x02, data.count >= 2 { onUpdate?(.xitEnabled(data[1] == 0x01)) }
-        case CIV.ng:
-            Log.debug("CI-V: radio rejected a command (NG)")
+            if data.first == 0x00, data.count >= 4 { return [.ritOffset(CIV.decodeRIT(Array(data[1...])))] }
+            if data.first == 0x01, data.count >= 2 { return [.ritEnabled(data[1] == 0x01)] }
+            if data.first == 0x02, data.count >= 2 { return [.xitEnabled(data[1] == 0x01)] }
+            return []
+        case CIV.ok, CIV.ng:
+            return []
         default:
-            break
+            guard let m = catalogue.match(reply: body) else { return [] }
+            return [.feature(m.feature.id, m.value)]
         }
     }
 }
