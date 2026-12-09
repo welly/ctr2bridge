@@ -6,6 +6,9 @@ measured proves it. Not yet tried: importing a file.
 
 ## Transfer
 
+- **Start the receiver first.** When you choose export on the Quad it starts sending at once; with no answer it
+  repeats block 1 for a few seconds, then cancels (CAN CAN CAN).
+
 - Over the Quad's own USB serial port (`/dev/cu.usbmodem14301` here), with the Quad on its Settings page
   showing the XModem prompt. The receiver starts the transfer.
 - **Checksum XModem**: the receiver sends NAK (0x15) to start; 132-byte packets (SOH, block, ~block,
@@ -74,8 +77,8 @@ Twelve slots per map (map 1 at +0x0c). The value is the **Button number, which i
 
 | Slot | Control | Map 0 value | Evidence |
 |---|---|---|---|
-| 0, 1 | SW1 short, long? | 255, 255 | SW1 is PTT (`opt.pttBtn=1`) |
-| 2, 3 | SW2 short, long? | 4 (Band ^), 5 (Band v) | likely |
+| 0, 1 | SW1 short, long | 255, 255 | likely (the only pair left); SW1 is PTT here (`opt.pttBtn=1`) |
+| 2, 3 | SW2 short, long | 4 (Band ^), 5 (Band v) | **confirmed**: SW2 short set to Mute gave slot 2 = 12 |
 | 4, 5 | Knob A short, long | 255, 255 | **confirmed**: Knob A long set to ATU gave slot 5 = 42 |
 | 6, 7 | Knob B short, long | 20 (LSB), 255 | **confirmed**: Knob B short sent note 20 |
 | 8, 9 | Knob C short, long | 255, 255 | likely |
@@ -96,7 +99,8 @@ Buttons shown (60).
 - `opt.pttCtrl_D=99`: PTT->MIDI note.
 - `opt.pttBtn=1` (and `_D0`, `_D1`): SW1 is the PTT switch.
 - `opt.ringMode_D0/_D1`, `opt.numEncoders=4`, `opt.knobARev`, `opt.knobBRev`: not decoded.
-- `gCtrlMnuShift`: changed 0 → 3 after using the Controls menu; looks like where that menu was left, not a setting.
+- `gCtrlMnuShift`: 3 after editing Knob A in the Controls menu, 2 after editing SW2; it records where that menu
+  was left, not a setting.
 - `knobACmd_D*`, `knobACtl_D*`, `knobBCmd_D*`, `knobBCtl_D*` (12 each): not decoded; values look like
   CC numbers plus a type, possibly the gray ring or the push-switch behaviour.
 
@@ -105,6 +109,6 @@ Buttons shown (60).
 One change at a time on the Quad, then export again and compare:
 
 1. ~~Give Knob A's long press a Button~~: done, slot 5 is Knob A long.
-2. Give SW2 short a different Button: confirms slots 2 and 3.
+2. ~~Give SW2 short a different Button~~: done, slot 2 is SW2 short.
 3. Set a spare Dial to WheelB, then WheelB-r, then Buttons wheel: gives the remaining `dialType` codes.
 4. Assign the gray ring to a Dial: should show up in knob slots 0/1 or the `knobACmd`/`knobBCmd` tables.
