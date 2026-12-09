@@ -31,7 +31,8 @@ enum Action: String, Codable, CaseIterable {
     /// Tuning step: `stepCycle` goes up and wraps round; `stepDown` goes down and stops at the smallest;
     /// `stepReset` goes back to the first.
     case stepCycle, stepDown, stepReset
-    case bandUp, bandDown, modeCycle, filterCycle
+    /// `mode` selects the mode named in `set` ("LSB", "CW"...); `modeCycle` steps through `modes`.
+    case bandUp, bandDown, mode, modeCycle, filterCycle
     /// `ritClear` zeroes the shared RIT/ΔTX offset and switches both off.
     case pbtReset, ritToggle, ritClear, xitToggle
     /// Transmit while held (footswitch or button). Releases on button-up.

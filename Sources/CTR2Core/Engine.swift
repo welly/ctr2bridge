@@ -28,6 +28,8 @@ final class Engine {
     private var pollTimer: DispatchSourceTimer?
     /// Features some control uses: the only ones the full poll reads.
     private(set) var polledFeatures: [String] = []
+    /// The mode for each "mode" control, filled in by `checkControls`.
+    private var modeButtons: [MIDIMatch: RadioMode] = [:]
     /// Parsed `bytes` for each "civ" control, filled in by `checkControls`.
     private var rawCommands: [MIDIMatch: [UInt8]] = [:]
 
@@ -114,6 +116,12 @@ final class Engine {
             } else if action == .ptt {
                 // Momentary: transmit while held.
                 setTransmit(pressed)
+            } else if action == .mode {
+                if pressed, let m = modeButtons[ctl.midi] {
+                    mode = m
+                    link.setMode(m, filter: nil)
+                    Log.info("Mode \(m.rawValue)")
+                }
             } else if action == .civ {
                 if pressed, let body = rawCommands[ctl.midi] {
                     link.sendRaw(body)
@@ -418,8 +426,17 @@ final class Engine {
             let what = "\(ctl.name ?? "\(ctl.midi.type.rawValue) \(ctl.midi.number)") (\"\(ctl.action.name)\")"
             switch ctl.action {
             case .builtIn(let action):
-                if ctl.set != nil || ctl.values != nil {
-                    problems.append("\(what): \"set\" and \"values\" only apply to radio features")
+                if action == .mode {
+                    let names = RadioMode.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ", ")
+                    if case .name(let s)? = ctl.set,
+                       let m = RadioMode.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(s) == .orderedSame }) {
+                        if modeButtons[ctl.midi] == nil { modeButtons[ctl.midi] = m }
+                    } else {
+                        problems.append("\(what): \"mode\" needs \"set\" with one of \(names)")
+                    }
+                    if ctl.values != nil { problems.append("\(what): \"values\" doesn't apply to \"mode\"; use \"modeCycle\" and \"modes\"") }
+                } else if ctl.set != nil || ctl.values != nil {
+                    problems.append("\(what): \"set\" and \"values\" only apply to radio features and \"mode\"")
                 }
                 if action == .civ {
                     if let p = Self.checkRaw(ctl.bytes) { problems.append("\(what): \(p)") }

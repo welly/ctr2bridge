@@ -14,7 +14,8 @@ final class FakeLink: RadioLink {
     func requestState(features: [String]) { stateRequests.append(features) }
     func requestFrequencyAndMode() {}
     func setFrequency(_ hz: Int) {}
-    func setMode(_ mode: RadioMode, filter: Int?) {}
+    private(set) var modes: [RadioMode] = []
+    func setMode(_ mode: RadioMode, filter: Int?) { modes.append(mode) }
     func set(_ id: String, _ value: Int) { sets.append((id, value)) }
     func read(_ id: String) {}
     private(set) var rit: [String] = []   // "offset 0", "rit on", "xit off"...
@@ -236,8 +237,7 @@ struct ExistingConfigTests {
         let engine = Engine(config: cfg, link: FakeLink())
         try engine.start()
         #expect(cfg.controls.map(\.action) == [
-            .builtIn(.tune), .feature("afGain"), .builtIn(.rit), .builtIn(.xit),
-            .builtIn(.stepCycle), .builtIn(.stepDown), .builtIn(.ritClear), .builtIn(.ptt),
+            .builtIn(.tune), .feature("afGain"), .builtIn(.rit), .builtIn(.xit), .builtIn(.ptt),
         ])
     }
 
@@ -422,5 +422,35 @@ struct StepAndRITTests {
         h.radioSays(.ritEnabled(true))
         h.press(4)
         #expect(h.link.rit == ["offset 0", "rit off"])
+    }
+}
+
+@Suite("Mode buttons")
+struct ModeButtonTests {
+    // Measured on the Quad: Knob D short press labelled "CW" sends note 19, Knob B short press "LSB" note 20.
+    @Test func eachButtonSelectsItsMode() throws {
+        let h = try EngineHarness(#"""
+            { "midi": { "type": "note", "channel": 1, "number": 19 }, "action": "mode", "set": "CW" },
+            { "midi": { "type": "note", "channel": 1, "number": 20 }, "action": "mode", "set": "lsb" }
+            """#)
+        h.press(20)
+        h.press(19)
+        h.press(19)
+        #expect(h.link.modes == [.LSB, .CW, .CW])
+    }
+
+    @Test func understandsReverseModes() throws {
+        let h = try EngineHarness(#"{ "midi": { "type": "note", "channel": 1, "number": 21 }, "action": "mode", "set": "CW-R" }"#)
+        h.press(21)
+        #expect(h.link.modes == [.CWR])
+    }
+
+    @Test func needsAModeName() {
+        #expect(throws: EngineError.self) {
+            try EngineHarness(#"{ "midi": { "type": "note", "channel": 1, "number": 19 }, "action": "mode" }"#)
+        }
+        #expect(throws: EngineError.self) {
+            try EngineHarness(#"{ "midi": { "type": "note", "channel": 1, "number": 19 }, "action": "mode", "set": "SSB" }"#)
+        }
     }
 }

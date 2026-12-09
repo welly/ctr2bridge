@@ -61,12 +61,9 @@ Set each knob's function in the Quad's settings. These are the Dial controls the
 | Knob B turn | RIT fq | CC 107 | SliderB | `rit` |
 | Knob C turn | XIT fq | CC 108 | SliderB | `xit` |
 | Knob D push+turn | Zoom | CC 112 | slider | not used (no radio equivalent) |
-| Knob D short press | Button 7 | note 7 | | `stepCycle` (tuning step up) |
-| Knob D long press | Button 8 | note 8 | | `stepDown` (tuning step down) |
-| Knob B short press | Button 9 | note 9 | | `ritClear` (zero RIT/XIT and switch them off) |
 | SW1 / PTT page | PTT | note 99 | | `ptt` |
 
-The Quad shows up in macOS as **`M5STACK_DIAL`** on MIDI channel 1, so `midiSource` is `"M5STACK"`. Knob presses send nothing until you assign them to Buttons in the Quad's Controls menu. Buttons 1–6 are the touchscreen buttons, so knob and switch presses start at Button 7.
+The Quad shows up in macOS as **`M5STACK_DIAL`** on MIDI channel 1, so `midiSource` is `"M5STACK"`. Knob presses send nothing until you assign them in the Quad's Controls menu. Each knob's short and long press, and each switch's, can be set to one of the Quad's Buttons, which the menu lists by label rather than number (for example the Button labelled "CW" is Button 19 and sends note 19; "LSB" is Button 20). Labels can be renamed on the Quad. To find a Button's note, assign it, run `ctr2bridge monitor` and press it.
 
 Use **WheelA** for levels rather than SliderA. A slider keeps its own 0–127 position, and since MIDI mode is one-way it drifts away from the radio as soon as you change something on the front panel or in another app. WheelA just says "up a bit" or "down a bit", and the bridge applies that to the radio's real value.
 

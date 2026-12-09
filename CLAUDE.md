@@ -6,7 +6,7 @@ A macOS command-line app (Swift Package, CoreMIDI) that lets a **Lynovation CTR2
 
 - The code was first written without a compiler, but it **builds cleanly** (debug and release, no errors or warnings) with Xcode 26.6 / Swift 6.3.3. Build with `swift build`; the binary is `.build/debug/ctr2bridge` (run it from this folder or use the full path). Tests: `./scripts/test.sh` (CI-V encoders, the catalogue and reply decoding, checked against real frames from the radio; the engine with a fake link, including PTT safeguards; Dial-type guessing).
 - The CI-V BCD encoding (frequency, levels, RIT) was checked against Icom's examples in Python and is correct.
-- **Controller tested (2026-12-08, firmware v3.00.00):** the Quad appears as `M5STACK_DIAL` on MIDI channel 1. Measured layout: Knob D turn = CC 100 WheelA (VFO), Knob A = CC 101 slider (Volume), Knob B = CC 107 SliderB (RIT), Knob C = CC 108 SliderB (XIT), Knob D push+turn = CC 112 slider (Zoom, unused), PTT = note 99. Knob presses send nothing. `config.example.json` matches this.
+- **Controller tested (2026-12-08, firmware v3.00.00):** the Quad appears as `M5STACK_DIAL` on MIDI channel 1. Measured layout: Knob D turn = CC 100 WheelA (VFO), Knob A = CC 101 slider (Volume), Knob B = CC 107 SliderB (RIT), Knob C = CC 108 SliderB (XIT), Knob D push+turn = CC 112 slider (Zoom, unused), PTT = note 99. Knob presses send nothing until assigned (see below). `config.example.json` matches this.
 - **Radio testing started (2026-12-09):** USB (B) is `/dev/cu.usbmodem142103` (USB (A) is `142101`, the Quad's serial is `14301`). CI-V address **B6h confirmed**: the radio answers every poll. VFO (Knob D, rate feels right), volume (Knob A), RIT (Knob B) and XIT (Knob C) all work, with no refused commands. RIT/XIT stay switched on after returning to 0 Hz; `ritClear` now zeroes the offset and switches both off. PTT (note 99) keys and unkeys cleanly (CI-V `1C 00 01` / `1C 00 00`, both acknowledged). The timeout, device-change and quit safeguards haven't been exercised yet. The working config is `~/ctr2.json`.
 - `.ctr2` settings files (Quad import/export) are plain-text `key=value` lists (dialType_D*, dialLbl_D*, btnLbl_D*, knob*/gSw* assignments, opt.pttCtrl_D). Plan: generate them from the bridge config later (phase 2).
 
@@ -41,7 +41,8 @@ A macOS command-line app (Swift Package, CoreMIDI) that lets a **Lynovation CTR2
   - **Buttons wheel**: a note pair; dial 100 sends 60/61, 101 sends 62/63, and so on.
 - **Buttons** 1–60 = MIDI **notes 1–60** (note on, then note off straight away).
 - **PTT->MIDI**: 99 by default (96–99 selectable). PTT comes from the virtual PTT page, SW1 when set to PTT, and the RING of the Key/PTT jack (wired to SW1).
-- The physical knobs and switches have no MIDI numbers of their own. On the Quad, the **Controls** menu assigns each knob's turn and push-and-turn to a Dial control, and each switch's short and long press to a Button.
+- The physical knobs and switches have no MIDI numbers of their own. On the Quad, the **Controls** menu assigns each knob's turn and push-and-turn to a Dial control, and **each knob's and each switch's short and long press** to a Button.
+- The Controls menu lists Buttons **by label, not number** (measured 2026-12-09: the Button labelled "CW" sends note 19, "LSB" note 20). So "Button 7" isn't shown as such; find a Button's note by assigning it and running `ctr2bridge monitor`. Labels can be renamed.
 - Labels are 8 characters. They can be edited on the device or over the controller's USB serial terminal (VT100, 41×20). Settings import/export uses XModem `.CTR2` files.
 - **MIDI channel isn't documented**, but the Quad was measured on channel 1.
 - Prefer **WheelA** for levels: SliderA keeps its own position and drifts away from the radio.
@@ -80,7 +81,7 @@ tools/configurator.html          visual configurator (also published as a claude
 ## Next steps (as of 2026-12-09)
 
 1. **Test against the radio.** `cp config.example.json ~/ctr2.json`, set `link.port` to USB (B) from `ctr2bridge ports`, confirm the CI-V address on the radio, then `.build/debug/ctr2bridge run ~/ctr2.json -v`. Check VFO, volume, RIT, XIT. Test PTT last, into a dummy load or at low power.
-2. **On the Quad (owner, pending):** in the Controls menu, Knob D short press → Button 7, Knob D long press → Button 8, Knob B short press → Button 9; set Dial 101 (Knob A, Volume) to WheelA. `~/ctr2.json` already has notes 7/8/9 (`stepCycle`, `stepDown`, `ritClear`); once Dial 101 is WheelA, change Knob A's `"encoder"` there from `SliderA` to `WheelA` (the example config already has it). Then test them with `-v`, plus a few batch 1 features. Still to decide: CC 112 (Zoom).
+2. **Quad layout (owner, pending):** the owner is still deciding which knob/switch presses do what (knob short/long presses are assignable, by Button label). For each one: assign it on the Quad, run `ctr2bridge monitor` to get its note, add it to `~/ctr2.json`. Candidate actions: `stepCycle`/`stepDown`/`stepReset`, `ritClear`, `mode` with `"set"`, and any catalogue feature. Also: set Dial 101 (Knob A) to WheelA on the Quad, then change Knob A's `"encoder"` in `~/ctr2.json` to `WheelA` (the example config already has it). Still to decide: CC 112 (Zoom).
 3. **Phase 2:** generate `.ctr2` settings files from the bridge config. Export the Quad's current settings first, as a backup and to confirm the format.
 4. **Later:** CW keying from the Quad's paddle and key ports, sent as CI-V commands (never DTR/RTS), with PTT-style safeguards.
 

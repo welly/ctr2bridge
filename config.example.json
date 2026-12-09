@@ -37,9 +37,6 @@
     { "name": "Knob B turn: RIT fq",    "midi": { "type": "cc", "channel": 1, "number": 107 }, "action": "rit",    "encoder": "SliderB" },
     { "name": "Knob C turn: XIT fq",    "midi": { "type": "cc", "channel": 1, "number": 108 }, "action": "xit",    "encoder": "SliderB" },
 
-    { "name": "Knob D short press (Button 7): tuning step up",   "midi": { "type": "note", "channel": 1, "number": 7 }, "action": "stepCycle" },
-    { "name": "Knob D long press (Button 8): tuning step down",  "midi": { "type": "note", "channel": 1, "number": 8 }, "action": "stepDown" },
-    { "name": "Knob B short press (Button 9): clear RIT/XIT",   "midi": { "type": "note", "channel": 1, "number": 9 }, "action": "ritClear" },
 
     { "name": "PTT (SW1 / Key-PTT jack / PTT page), PTT->MIDI 99", "midi": { "type": "note", "channel": 1, "number": 99 }, "action": "ptt" }
   ]
