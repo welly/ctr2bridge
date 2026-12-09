@@ -49,9 +49,11 @@ then map 1's at the offset shown.
 | 1 | SliderA | **confirmed**: Dial 101 (Knob A) measured SliderA |
 | 2 | SliderB | **confirmed**: Dials 107, 108 (RIT, XIT) and 112 (Zoom) measured SliderB |
 | 3 | WheelA | **confirmed**: Dial 100 (VFO) measured WheelA |
-| 4 | WheelB, probably | **likely**: used only for map 1's VFO-A/VFO-B. Could also be WheelB-r or Buttons wheel |
+| 4 | WheelB | **confirmed**: Dial 115 set to WheelB |
+| 5 | WheelB-r | **confirmed**: Dial 116 set to WheelB-r |
+| 0 | Buttons wheel | **confirmed**: Dial 117 set to Buttons wheel |
 
-Codes for WheelB-r and Buttons wheel are unknown (0 and 5 are the obvious guesses). Labels are up to 8 characters.
+Labels are up to 8 characters.
 
 ## Knob turns (`knobCtl_D*`, `KnobType_D*`)
 
@@ -101,8 +103,9 @@ Buttons shown (60).
 - `opt.ringMode_D0/_D1`, `opt.numEncoders=4`, `opt.knobARev`, `opt.knobBRev`: not decoded.
 - `gCtrlMnuShift`: 3 after editing Knob A in the Controls menu, 2 after editing SW2; it records where that menu
   was left, not a setting.
-- `knobACmd_D*`, `knobACtl_D*`, `knobBCmd_D*`, `knobBCtl_D*` (12 each): not decoded; values look like
-  CC numbers plus a type, possibly the gray ring or the push-switch behaviour.
+- `knobACmd_D*`, `knobACtl_D*`, `knobBCmd_D*`, `knobBCtl_D*` (12 each): not decoded. `knobACmd` holds Dial CC
+  numbers and `knobACtl` that Dial's type. Editing Dial 117, then Dial 115, set `knobACmd_D0` to 117, then 115 (and
+  `knobACtl_D0` to that Dial's type), so slot 0 follows the Dial last edited, possibly the ring's "Selected Dial Control".
 
 ## To settle what's left
 
@@ -110,5 +113,5 @@ One change at a time on the Quad, then export again and compare:
 
 1. ~~Give Knob A's long press a Button~~: done, slot 5 is Knob A long.
 2. ~~Give SW2 short a different Button~~: done, slot 2 is SW2 short.
-3. Set a spare Dial to WheelB, then WheelB-r, then Buttons wheel: gives the remaining `dialType` codes.
+3. ~~Set spare Dials to WheelB, WheelB-r and Buttons wheel~~: done, all six type codes confirmed.
 4. Assign the gray ring to a Dial: should show up in knob slots 0/1 or the `knobACmd`/`knobBCmd` tables.
