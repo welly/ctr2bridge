@@ -1,24 +1,23 @@
-# CTR2Bridge
+# CTR2 Bridge
 
-Use a Lynovation **CTR2-Quad** (in CTR2-Dial / MIDI mode) as a hardware control surface for an **Icom IC-7300 MK2** from a Mac. You don't need SDR-Control, you don't need an extra cable, and it doesn't get in the way of QSO Director (LAN) or iDigi (USB).
+A Mac app that makes a Lynovation **CTR2-Quad** (in CTR2-Dial / MIDI mode) a hardware control surface for an **Icom IC-7300 MK2**. You don't need SDR-Control, you don't need an extra cable, and it doesn't get in the way of QSO Director (LAN) or iDigi (USB).
 
 ```
-CTR2-Quad --USB or Bluetooth MIDI--> Mac: ctr2bridge --USB (B) virtual COM port--+
-iDigi                                                --USB (A) virtual COM port--+--> one USB-C cable --> IC-7300 MK2
-QSO Director ------------------------------------------- LAN -------------------------------------------> IC-7300 MK2
+CTR2-Quad --USB or Bluetooth MIDI--> Mac: CTR2 Bridge --USB (B) virtual COM port--+
+iDigi                                                 --USB (A) virtual COM port--+--> one USB-C cable --> IC-7300 MK2
+QSO Director -------------------------------------------- LAN -------------------------------------------> IC-7300 MK2
 ```
 
-The MK2's single USB-C cable carries **two** virtual serial ports, USB (A) and USB (B). Each one can be a CI-V port of its own. iDigi keeps USB (A), and the bridge takes USB (B). Each program gets its own port, so they never compete for the same port. The bridge polls the radio about once a second, so it still sees changes made by QSO Director, iDigi or the front panel.
+The MK2's single USB-C cable carries **two** virtual serial ports, USB (A) and USB (B). iDigi keeps USB (A) and the bridge takes USB (B), so they never compete for the same port. The bridge polls the radio about once a second, so it still sees changes made by QSO Director, iDigi or the front panel.
 
-CW keying through the Quad's paddle and key ports isn't implemented yet (planned). For now, use your paddle in the radio's KEY jack. PTT is included (see below).
-
----
+CW keying through the Quad's paddle and key ports isn't implemented yet (planned). For now, use your paddle in the radio's KEY jack. PTT is included (see [PTT safety](#ptt-safety)).
 
 ## 1. What you need
 
-- The USB-C cable you already have between the radio and the Mac.
-- **Xcode Command Line Tools** to build: `xcode-select --install`
-- macOS 13 or later.
+- macOS 14 or later.
+- The USB-C cable between the radio and the Mac.
+- A CTR2-Quad with CTR2-Dial firmware. Programming it from the app needs firmware v3.00.00 and its USB cable.
+- **Xcode Command Line Tools** to build the app: `xcode-select --install`
 
 ## 2. Radio settings (IC-7300 MK2)
 
@@ -43,6 +42,108 @@ The Quad must be in **MIDI mode**. If it boots into Flex mode, go to the last pa
 - **USB:** just plug it in, or
 - **Bluetooth:** open *Audio MIDI Setup* > *Window* > *Show MIDI Studio*, click the **Bluetooth** button and connect to `CTR2xxxx`.
 
+It shows up in macOS as `M5STACK_DIAL`.
+
+## 4. Build and install the app
+
+From this folder:
+
+```bash
+./scripts/build-app.sh --install
+```
+
+This puts **CTR2 Bridge** in `~/Applications`. Without `--install` it's left in `build/`. Quit the app before building a new version.
+
+## 5. Use it
+
+Open CTR2 Bridge. The bridge starts by itself, finds the radio's USB (B) port and listens to the Quad.
+
+- **While the window is open** the app is in the Dock. **Close the window** and it carries on as a dial icon in the menu bar, with the radio's frequency, the tuning step, a Bridge On switch and Start at Login. Opening the app again brings the window back.
+- It can be left running. If the radio's USB cable comes out, the bridge waits and reconnects when it's back, in any USB socket. If the radio is switched off, its ports stay and the app shows it as not answering.
+
+| Page | What it's for |
+|---|---|
+| **Status** | Whether the radio and the Quad are there, the frequency, mode and step, and the Bridge on switch |
+| **Controls** | A drawing of the Quad. Click a part to choose what each turn and press does |
+| **Radio** | Port, CI-V address, tuning steps, modes, bands, PTT timeout |
+| **History** | Earlier configs, to look at or restore |
+| **Log** | What the bridge is doing, with a switch for the raw CI-V |
+
+### Change what a control does
+
+On **Controls**, click a knob, a switch or the gray ring, then choose an action for each turn or press. Press **Save** (⌘S) to back up the old config and restart the bridge with the new one. Until then nothing changes, and Edit > Undo works.
+
+A change here tells the bridge what to do with each number. The Quad must send the same numbers, so **program the Quad** after assigning a new knob or press, or after changing a label or a Dial type.
+
+Use **WheelA** for levels rather than SliderA. A slider keeps its own 0–127 position, and since MIDI mode is one-way it drifts away from the radio as soon as you change something on the front panel or in another app. WheelA just says "up a bit" or "down a bit", and the bridge applies that to the radio's real value.
+
+### Program the Quad
+
+**Controls > Program Quad…** writes your saved layout to the Quad over its USB cable:
+
+1. **Back up.** Press Start Backup, then choose Export on the Quad's Settings page.
+2. **Check.** The app lists what will change, and anything left on the Quad that the bridge doesn't use. You can also empty unused presses, and rename the layout shown on the Quad's screen ("SmartSDR" by default).
+3. **Send.** Press Send to the Quad, then choose Import on the Quad's Settings page.
+
+It starts from the backup it has just made and changes only the layout, so macros and display options stay as they were. If something isn't right, **Put the Backup Back** sends the old settings again.
+
+### Where things are kept
+
+| What | Where |
+|---|---|
+| Config | `~/Library/Application Support/CTR2 Bridge/config.json` |
+| Earlier configs (newest 50) | `Backups` in the same folder |
+| Quad backups | `Quad Backups` in the same folder. They hold your CW macros |
+| Log | `~/Library/Logs/CTR2 Bridge/bridge.log` |
+
+The first time it runs, the app copies `~/ctr2.json` if there is one (the original is left alone). Otherwise it starts with the layout in `config.example.json`: VFO on Knob D, volume on A, RIT on B, XIT on C, and PTT.
+
+## PTT safety
+
+- **Timeout:** transmit drops after the PTT timeout on the Radio page (180 s by default).
+- If the controller disconnects (unplugged, Bluetooth drop) while transmitting, the bridge goes back to receive.
+- If the radio's port goes away while transmitting, the bridge sends receive as soon as the radio is back.
+- When you quit or switch the bridge off, it unkeys the radio, but only if the bridge keyed it. It never touches a transmission started by QSO Director or iDigi.
+- CI-V PTT transmits from the radio's **DATA OFF MOD** source (MIC by default), so a desktop mic in the front mic socket just works.
+
+## Other ways to connect
+
+- **REMOTE jack:** a USB-to-CI-V cable on the 3.5 mm REMOTE socket works too, at the radio's CI-V Baud Rate (e.g. 19200). Choose its port on the Radio page.
+- **rigctld:** set Connection to Hamlib rigctld on the Radio page. Tuning, AF/RF/power/NR level, key speed, NB/NR, RIT, XIT, split, mode, ATU and PTT work this way. Everything else, including raw CI-V, needs CI-V.
+
+## Troubleshooting
+
+- **"Frequency not known yet" in the log, or the radio isn't answering:** check that it's on, that USB (B) Function is CI-V, and that the CI-V address on the Radio page matches. Then switch on Show raw CI-V on the Log page and look for `CI-V <<` lines.
+- **The radio's port is busy:** another program has it. If you've used the command-line tool, stop any `ctr2bridge run`.
+- **A knob goes the wrong way or jumps:** its Dial type on the Quad doesn't match the config. Program the Quad.
+- **A knob or press does nothing:** program the Quad if you've only just assigned it. Otherwise check that the Quad is in MIDI mode and that Status shows it connected.
+- **The Quad's screen doesn't show the frequency:** that's expected. MIDI mode is one-way, so the screen only shows labels and its own slider positions.
+- **RIT jumps after using XIT (or the other way round):** the radio has one offset for both, but two SliderB knobs each keep their own position. Make both WheelA.
+
+---
+
+## Developer tools
+
+The same bridge is also a command-line tool, `ctr2bridge`, for watching what the Quad sends and for debugging.
+
+```bash
+swift build
+.build/debug/ctr2bridge
+```
+
+With no arguments it lists its commands. Below, `ctr2bridge` means that path.
+
+| Command | Does |
+|---|---|
+| `monitor` | Shows every MIDI message, with the config snippet that matches it |
+| `ports` | Lists serial ports and which one `"auto"` would pick |
+| `actions` | Prints the action list below |
+| `check [config]` | Runs the start-up check without opening the radio's port or MIDI |
+| `run [config] [-v]` | Runs the bridge. Quit the app first. `-v` shows the CI-V traffic |
+| `quad export`, `quad write`, `quad import` | The Program Quad steps, one at a time |
+
+Without a path, `run` and `check` use the app's config. The tests run with `./scripts/test.sh`.
+
 ### How the Quad talks MIDI (from the CTR2-Dial MIDI Mode Manual v3.00)
 
 - **Dial controls** 100–117 are MIDI CC 100–117. Each has a *type*: **WheelA** (64 ± speed), **WheelB** (1 / 126), **SliderA** (0–127), **SliderB** (0–127 centred on 64).
@@ -50,38 +151,7 @@ The Quad must be in **MIDI mode**. If it boots into Flex mode, go to the last pa
 - **PTT** (virtual PTT page, SW1 set to PTT, and the RING of the Key/PTT jack) sends the **PTT->MIDI** number, 99 by default.
 - The physical knobs and switches don't have numbers of their own. In the **Controls** menu you assign each knob's *turn* and *push-and-turn* to a Dial control, and each switch's *short* and *long* press to a Button.
 
-### Current layout (matches `config.example.json`, measured on firmware v3.00.00)
-
-Set each knob's function in the Quad's settings. These are the Dial controls the Quad's own options send:
-
-| Quad control | Quad option | Sends | Type | Bridge action |
-|---|---|---|---|---|
-| Knob D (black) turn | VFO | CC 100 | WheelA | `tune` |
-| Knob A turn | Volume | CC 101 | WheelA (change it from SliderA, see below) | `afGain` |
-| Knob B turn | RIT fq | CC 107 | SliderB | `rit` |
-| Knob C turn | XIT fq | CC 108 | SliderB | `xit` |
-| Knob D push+turn | Zoom | CC 112 | slider | not used (no radio equivalent) |
-| SW1 / PTT page | PTT | note 99 | | `ptt` |
-
-The Quad shows up in macOS as **`M5STACK_DIAL`** on MIDI channel 1, so `midiSource` is `"M5STACK"`. Knob presses send nothing until you assign them in the Quad's Controls menu. Each knob's short and long press, and each switch's, can be set to one of the Quad's Buttons, which the menu lists by label rather than number (for example the Button labelled "CW" is Button 19 and sends note 19; "LSB" is Button 20). Labels can be renamed on the Quad. To find a Button's note, assign it, run `ctr2bridge monitor` and press it.
-
-Use **WheelA** for levels rather than SliderA. A slider keeps its own 0–127 position, and since MIDI mode is one-way it drifts away from the radio as soon as you change something on the front panel or in another app. WheelA just says "up a bit" or "down a bit", and the bridge applies that to the radio's real value.
-
-Change any of this to suit you. Just keep the Quad's assignments and the `controls` list in the config in step.
-
-## 4. Build
-
-```bash
-cd CTR2Bridge
-swift build -c release
-cp .build/release/ctr2bridge /usr/local/bin/     # optional
-```
-
-## 5. Check what the Quad sends
-
-```bash
-ctr2bridge monitor
-```
+### `monitor`
 
 Turn each knob **both ways** and press each knob, button and the PTT switch. Each line shows the snippet that matches the config, for example:
 
@@ -91,14 +161,9 @@ Turn each knob **both ways** and press each knob, button and the PTT switch. Eac
 
 The example config follows the manual's numbering. The one thing the manual doesn't state is the **MIDI channel**. The config assumes channel 1, so check it here and change `"channel"` if the monitor shows something else.
 
-## 6. Find USB (B)
+It tells WheelA from sliders by the pattern of values (WheelA repeats 63/65 and never sends 64; sliders step through neighbouring values), so turn a knob a few clicks before trusting the guess.
 
-You normally don't need to: with `"port": "auto"` (the example config's setting) the bridge finds the Icom radio on
-USB and uses its second serial port, USB (B), whichever USB socket it's plugged into. To see what it will pick:
-
-```bash
-ctr2bridge ports
-```
+### `ports`
 
 ```
 /dev/cu.usbmodem141101   IC-7300MK2, USB (A), serial "IC-7300MK2 12345678"
@@ -108,34 +173,9 @@ ctr2bridge ports
 With "port": "auto" the bridge uses /dev/cu.usbmodem141103 (USB (B) of IC-7300MK2 12345678).
 ```
 
-macOS names the ports after the USB socket, so a fixed path such as `/dev/cu.usbmodem141103` stops working if the
-cable moves to another socket. If more than one Icom radio is plugged in, add `"usbSerial"` with the serial
-number `ports` shows. If the bridge runs but logs "Frequency not known yet", check the CI-V address and that
-USB (B) Function is CI-V.
+macOS names the ports after the USB socket, so a fixed path stops working if the cable moves. `"port": "auto"` finds the Icom radio and uses its second serial port, whichever socket it's in. If more than one Icom radio is plugged in, set the serial number `ports` shows (`"usbSerial"`).
 
-## 7. Configure and run
-
-```bash
-cp config.example.json ~/ctr2.json
-# edit ~/ctr2.json: radioAddress, and the "midi" numbers from step 5
-ctr2bridge run ~/ctr2.json
-```
-
-Add `-v` to see the raw CI-V traffic if something doesn't respond. `ctr2bridge check ~/ctr2.json` runs the same
-start-up check without opening the radio's port or MIDI.
-
-The bridge can be left running. If the radio's USB cable is out when it starts, or comes out while it runs, the
-bridge says so once and waits; when the radio is back (in any socket, with `"auto"`) it reconnects and reads the
-radio's state again. Switching the radio off doesn't remove its USB ports: the bridge's polls just go unanswered
-until it's back on.
-
----
-
-## Program the Quad from the config
-
-Instead of setting up the Quad by hand, the bridge can write its layout into a Quad settings file. It starts
-from a fresh export of your Quad and changes only what the config says, so everything else on the Quad (the
-other map, macros, display options) stays as it was.
+### Programming the Quad by hand
 
 1. In the config, say where each control is on the Quad with `"quad"`, and optionally give its `"label"`
    (8 characters at most):
@@ -181,17 +221,23 @@ other map, macros, display options) stays as it was.
 
 The file format is described in [docs/ctr2-settings-format.md](docs/ctr2-settings-format.md).
 
-## Actions you can map
+### The config file
 
-Each entry in `controls` has a `"midi"` match and an `"action"`. Knobs also take an `"encoder"`: the Quad's own types `WheelA`, `WheelB`, `WheelB-r`, `SliderA`, `SliderB`, or the generic `relative-twos`, `relative-offset64`, `relative-signbit`, `absolute` for other MIDI controllers. Optional on knobs: `"sensitivity": 2` (multiplies each click) and `"invert": true`.
+The app edits this for you. If you edit it by hand, quit the app first: it reads the file when it starts.
 
-Other options:
+Each entry in `controls` has a `"midi"` match and an `"action"`. Knobs also take an `"encoder"`: the Quad's own types `WheelA`, `WheelB`, `WheelB-r`, `SliderA`, `SliderB`, or the generic `relative-twos`, `relative-offset64`, `relative-signbit`, `absolute` for other MIDI controllers.
 
 - `"set"`: a button sets one value instead of stepping, e.g. `{ "action": "agc", "set": "SLOW" }`, `{ "action": "attenuator", "set": "ON" }`, `{ "action": "mode", "set": "CW" }`.
-- `"values"`: a control steps through only these, e.g. `{ "action": "agc", "values": ["FAST", "SLOW"] }`.
 - `"bytes"`: for `civ` only, the command to send as hex (command, sub-command, data; no `FE FE`, addresses or `FD`).
 
+These can only be set in the file for now:
+
+- `"values"`: a control steps through only these, e.g. `{ "action": "agc", "values": ["FAST", "SLOW"] }`.
+- `"sensitivity": 2` (multiplies each click) and `"invert": true`, for knobs.
+
 The bridge checks every control when it starts and stops with a list of problems if a name or value doesn't fit. The older names `preampCycle` and `agcCycle` still work (they mean `preamp` and `agc`).
+
+### Actions you can map
 
 This list is generated: `ctr2bridge actions` prints it, and a test fails if it and the code disagree.
 
@@ -294,24 +340,3 @@ Buttons only.
 | `vfoSwap` | VFO A/B |  |
 | `atuTune` | ATU tune |  |
 <!-- actions:end -->
-
-### PTT safety
-
-- **Timeout:** transmit drops after `pttTimeoutSeconds` (default 180 s).
-- If the controller disconnects (unplugged, Bluetooth drop) while transmitting, the bridge goes back to receive.
-- If the radio's port goes away while transmitting, the bridge sends receive as soon as the radio is back.
-- When you quit (Ctrl-C), the bridge unkeys the radio, but only if the bridge keyed it. It never touches a transmission started by QSO Director or iDigi.
-- CI-V PTT transmits from the radio's **DATA OFF MOD** source (MIC by default), so a desktop mic in the front mic socket just works.
-
-## Other ways to connect
-
-- **REMOTE jack:** a USB-to-CI-V cable on the 3.5 mm REMOTE socket works too, at the radio's CI-V Baud Rate (e.g. 19200).
-- **rigctld:** `"link": { "type": "rigctld", "host": "127.0.0.1", "tcpPort": 4532 }`. Tuning, AF/RF/power/NR level, key speed, NB/NR, RIT, XIT, split, mode, ATU and PTT work this way. Everything else, including `civ`, needs CI-V.
-
-## Troubleshooting
-
-- **"Frequency not known yet"**: the bridge can't hear the radio. Check that USB (B) Function is CI-V, the port is USB (B), and `radioAddress` matches. Run with `-v` and look for `CI-V <<` lines.
-- **Knob goes the wrong way or jumps by 100s**: the `encoder` in the config doesn't match the Dial control's type on the Quad. Re-run `monitor` and use its suggestion. It tells WheelA from sliders by the pattern of values (WheelA repeats 63/65 and never sends 64; sliders step through neighbouring values), so turn a knob a few clicks before trusting the guess.
-- **Nothing in `monitor`**: the Quad isn't in MIDI mode, or isn't connected in Audio MIDI Setup.
-- **The Quad's screen doesn't show the frequency**: that's expected. MIDI mode is one-way, so the screen only shows labels and its own slider positions.
-- **Tuning feels laggy**: lower `pollSeconds` isn't the fix. Raise it, or set it to 0 and turn CI-V Transceive ON instead.
