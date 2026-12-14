@@ -114,7 +114,7 @@ h2.sec{font-size:clamp(24px,3vw,32px);margin-bottom:6px}
 </style>
 <section class="band" style="padding-top:0"><div class="wrap card">
   <h2 class="sec">Radio and bridge settings</h2>
-  <p class="note" style="margin-bottom:18px">These go into config.json. USB (B) is the second usbmodem port of the IC-7300 MK2, set to CI-V.</p>
+  <p class="note" style="margin-bottom:18px">These go into config.json. Leave the port as <code>auto</code> to have the bridge find the IC-7300 MK2's USB (B) port (set to CI-V) in any USB socket, or give a path from <code>ctr2bridge ports</code>.</p>
   <div class="grid2">
     <label class="field"><span>USB (B) serial port</span><input id="s-port" spellcheck="false"></label>
     <label class="field"><span>Radio CI-V address (hex)</span><input id="s-addr" spellcheck="false"></label>
@@ -258,7 +258,7 @@ const RECOMMENDED = {
        SW1:{short:'ptt'},SW2:{short:'bandUp',long:'bandDown'},ring:{turn:'keySpeed'},
        screen:{b1:'atuTune',b2:'split',b3:'preamp',b4:'ritClear',b5:'vfoSwap',b6:'attenuator'}},
   labels:{},
-  set:{port:'/dev/cu.usbmodem-REPLACE-WITH-USB-B',addr:'B6',baud:'115200',steps:'10, 50, 100, 500, 1000, 5000',ch:'1',ptt:'99',tot:'180',modes:['CW','USB','LSB']}
+  set:{port:'auto',addr:'B6',baud:'115200',steps:'10, 50, 100, 500, 1000, 5000',ch:'1',ptt:'99',tot:'180',modes:['CW','USB','LSB']}
 };
 const clone=o=>JSON.parse(JSON.stringify(o));
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -268,6 +268,7 @@ if(!S||!S.map) S=clone(RECOMMENDED);
 // Bring a layout saved by an earlier version up to date, and drop anything this version doesn't know.
 for(const m of Object.values(S.map)) for(const k of Object.keys(m||{})){ if(RENAMED[m[k]]) m[k]=RENAMED[m[k]]; if(!ACT[m[k]]) delete m[k]; }
 for(const k of Object.keys(S.labels||{})){ if(RENAMED[k]){ S.labels[RENAMED[k]]??=S.labels[k]; delete S.labels[k]; } }
+if(S.set&&/REPLACE/.test(S.set.port||'')) S.set.port='auto';   // the old placeholder: the bridge can find the port now
 const save=()=>{try{localStorage.setItem('ctr2cfg-v1',JSON.stringify(S))}catch(e){}};
 const change=fn=>{hist.push(JSON.stringify(S));if(hist.length>60)hist.shift();fn();save();render()};
 const label=a=>(S.labels[a]??ACT[a][0]).slice(0,8);

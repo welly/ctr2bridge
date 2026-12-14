@@ -69,7 +69,11 @@ final class CIVSerialLink: RadioLink {
     var onConnectionChange: ((Bool) -> Void)?
     let catalogue: CIVCatalogue
 
-    private let path: String
+    /// What the config says: a path, or "auto".
+    private let portSetting: String
+    private let usbSerial: String?
+    /// The port in use, or last used. For "auto" it's found again on every open.
+    private var path: String
     private let baud: Int
     private let radio: UInt8
     private let me: UInt8
@@ -85,9 +89,16 @@ final class CIVSerialLink: RadioLink {
     /// How often to look for the port while it's missing.
     var retryInterval: TimeInterval = 2
 
-    init(port: String, baud: Int, radioAddress: UInt8, controllerAddress: UInt8,
+    /// Lists the serial ports, for "auto". Tests replace it.
+    var listPorts: () -> [USBSerialPort] = USBSerialPort.all
+
+    static let auto = "auto"
+
+    init(port: String, usbSerial: String? = nil, baud: Int, radioAddress: UInt8, controllerAddress: UInt8,
          catalogue: CIVCatalogue = .ic7300MK2) {
         self.catalogue = catalogue
+        self.portSetting = port
+        self.usbSerial = usbSerial
         self.path = port
         self.baud = baud
         self.radio = radioAddress
@@ -102,7 +113,7 @@ final class CIVSerialLink: RadioLink {
             case .opened:
                 return
             case .missing(let why):
-                Log.info("CI-V: \(path) isn't there (\(why)). Waiting for the radio: switch it on and check its USB cable.")
+                Log.info("CI-V: \(portSetting == Self.auto ? "radio" : path) isn't there (\(why)). Waiting for the radio: check its USB cable.")
                 lastRetryProblem = why
                 startRetrying()
             case .failed(let why):
@@ -116,6 +127,19 @@ final class CIVSerialLink: RadioLink {
 
     /// On `io`. Opens and configures the port and starts reading.
     private func openPort() -> OpenResult {
+        if portSetting.caseInsensitiveCompare(Self.auto) == .orderedSame {
+            switch IcomPortFinder.usbB(in: listPorts(), serial: usbSerial) {
+            case .success(let found):
+                if found.path != path { Log.info("CI-V: found \(found.radio), USB (B) is \(found.path)") }
+                path = found.path
+            case .failure(.severalRadios(let names)):
+                return .failed(IcomPortFinder.Failure.severalRadios(names).description)
+            case .failure(.noUSBB(let name)):
+                return .failed(IcomPortFinder.Failure.noUSBB(name).description)
+            case .failure(let why):
+                return .missing(why.description)
+            }
+        }
         let f = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK)
         guard f >= 0 else {
             let e = errno, why = String(cString: strerror(e))
@@ -173,13 +197,13 @@ final class CIVSerialLink: RadioLink {
                 self.retryTimer?.cancel()
                 self.retryTimer = nil
                 self.lastRetryProblem = nil
-                Log.info("CI-V: \(self.path) is back")
+                Log.info("CI-V: the radio is back on \(self.path)")
                 self.onConnectionChange?(true)
             case .missing(let why), .failed(let why):
                 // Say so once each time the reason changes, not every couple of seconds.
                 if why != self.lastRetryProblem {
                     self.lastRetryProblem = why
-                    Log.info("CI-V: still waiting for \(self.path) (\(why))")
+                    Log.info("CI-V: still waiting for the radio (\(why))")
                 }
             }
         }

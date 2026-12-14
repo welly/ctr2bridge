@@ -177,7 +177,12 @@ struct LinkConfig: Codable {
     }
     var type: Kind
     // civ-serial
+    /// A path such as "/dev/cu.usbmodem141103", or "auto" to find the Icom radio's USB (B) port
+    /// (whichever USB socket it's in).
     var port: String?
+    /// With "auto": the radio's USB serial number ("IC-7300MK2 12345678"), only needed if several
+    /// Icom radios are plugged in. `ctr2bridge ports` shows it.
+    var usbSerial: String?
     var baud: Int?
     /// Hex string, e.g. "94". Must match MENU > SET > Connectors > CI-V > CI-V Address.
     var radioAddress: String?

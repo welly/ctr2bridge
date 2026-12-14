@@ -14,6 +14,7 @@ public final class Bridge {
         case .civSerial:
             guard let port = config.link.port else { throw BridgeError.missingPort }
             link = CIVSerialLink(port: port,
+                                 usbSerial: config.link.usbSerial,
                                  baud: config.link.baud ?? 115200,
                                  radioAddress: parseHexByte(config.link.radioAddress, default: 0xB6),
                                  controllerAddress: parseHexByte(config.link.controllerAddress, default: 0xE0))

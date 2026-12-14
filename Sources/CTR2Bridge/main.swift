@@ -67,11 +67,21 @@ func monitor(filter: String?) {
 }
 
 func listPorts() {
-    let items = (try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? []
-    let ports = items.filter { $0.hasPrefix("cu.") }.sorted()
-    if ports.isEmpty { print("No serial ports found.") }
-    for p in ports { print("/dev/\(p)") }
-    print("\nThe IC-7300 MK2 shows up as two usbmodem ports (USB A and USB B). Unplug the radio and run this again to see which pair disappears.")
+    let ports = USBSerialPort.all()
+    if ports.isEmpty { print("No serial ports found."); return }
+    for p in ports {
+        var what: [String] = []
+        if let name = p.productName { what.append(name) }
+        if let role = IcomPortFinder.role(of: p, in: ports) { what.append(role) }
+        if let serial = p.serialNumber, serial != p.productName { what.append("serial \"\(serial)\"") }
+        print(what.isEmpty ? p.path : "\(p.path)   \(what.joined(separator: ", "))")
+    }
+    switch IcomPortFinder.usbB(in: ports) {
+    case .success(let found):
+        print("\nWith \"port\": \"auto\" the bridge uses \(found.path) (USB (B) of \(found.radio)).")
+    case .failure(let why):
+        print("\nWith \"port\": \"auto\" the bridge would wait: \(why).")
+    }
 }
 
 func check(configPath: String) {

@@ -93,25 +93,41 @@ The example config follows the manual's numbering. The one thing the manual does
 
 ## 6. Find USB (B)
 
+You normally don't need to: with `"port": "auto"` (the example config's setting) the bridge finds the Icom radio on
+USB and uses its second serial port, USB (B), whichever USB socket it's plugged into. To see what it will pick:
+
 ```bash
 ctr2bridge ports
 ```
 
-The radio shows up as two `/dev/cu.usbmodem…` entries. They usually differ only in the last digit, and **USB (B) is normally the higher-numbered one**. To be sure, check which port iDigi is using (that's USB A) and use the other. If the bridge runs but logs "Frequency not known yet", you've probably picked USB (A) or the wrong address. Swap the port and try again.
+```
+/dev/cu.usbmodem141101   IC-7300MK2, USB (A), serial "IC-7300MK2 12345678"
+/dev/cu.usbmodem141103   IC-7300MK2, USB (B), serial "IC-7300MK2 12345678"
+/dev/cu.usbmodem14301    M5STACK_DIAL
+
+With "port": "auto" the bridge uses /dev/cu.usbmodem141103 (USB (B) of IC-7300MK2 12345678).
+```
+
+macOS names the ports after the USB socket, so a fixed path such as `/dev/cu.usbmodem141103` stops working if the
+cable moves to another socket. If more than one Icom radio is plugged in, add `"usbSerial"` with the serial
+number `ports` shows. If the bridge runs but logs "Frequency not known yet", check the CI-V address and that
+USB (B) Function is CI-V.
 
 ## 7. Configure and run
 
 ```bash
 cp config.example.json ~/ctr2.json
-# edit ~/ctr2.json: port (USB B), radioAddress, and the "midi" numbers from step 5
+# edit ~/ctr2.json: radioAddress, and the "midi" numbers from step 5
 ctr2bridge run ~/ctr2.json
 ```
 
 Add `-v` to see the raw CI-V traffic if something doesn't respond. `ctr2bridge check ~/ctr2.json` runs the same
 start-up check without opening the radio's port or MIDI.
 
-The bridge can be left running. If the radio is off when it starts, or is switched off or unplugged while it runs,
-it says so once and waits; when the radio's USB port comes back it reconnects and reads the radio's state again.
+The bridge can be left running. If the radio's USB cable is out when it starts, or comes out while it runs, the
+bridge says so once and waits; when the radio is back (in any socket, with `"auto"`) it reconnects and reads the
+radio's state again. Switching the radio off doesn't remove its USB ports: the bridge's polls just go unanswered
+until it's back on.
 
 ---
 

@@ -3,7 +3,7 @@
 
   "link": {
     "type": "civ-serial",
-    "port": "/dev/cu.usbmodem-REPLACE-WITH-USB-B",
+    "port": "auto",
     "baud": 115200,
     "radioAddress": "B6",
     "controllerAddress": "E0"
