@@ -40,10 +40,16 @@ final class Engine {
         self.steps = s.isEmpty ? [100] : s
     }
 
+    /// The start-up check on its own: throws if a control can't work. Opens nothing.
+    func check() throws {
+        try checkControls()
+    }
+
     func start() throws {
         try checkControls()
         polledFeatures = Self.featuresToPoll(cfg.controls, catalogue: link.catalogue)
         link.onUpdate = { [weak self] u in self?.q.async { self?.apply(u) } }
+        link.onConnectionChange = { [weak self] up in self?.q.async { self?.connectionChanged(up) } }
         try link.start()
         link.requestState(features: polledFeatures)
         Log.debug("Polling: \(polledFeatures.isEmpty ? "frequency, mode and RIT/XIT only" : polledFeatures.joined(separator: ", "))")
@@ -64,6 +70,34 @@ final class Engine {
             pollTimer = t
         }
     }
+
+    /// True after the port went away mid-transmit: the radio may still be keyed, so unkey it when it's back.
+    private var unkeyWhenBack = false
+
+    /// The radio's port went away (false) or came back (true).
+    private func connectionChanged(_ up: Bool) {
+        if !up {
+            if transmitting {
+                transmitting = false
+                pttTimer?.cancel()
+                pttTimer = nil
+                unkeyWhenBack = true
+                Log.info("Lost the radio while transmitting: will send receive as soon as it's back")
+            }
+            return
+        }
+        if unkeyWhenBack {
+            unkeyWhenBack = false
+            link.setPTT(false)
+            Log.info("<<< receive (radio back)")
+        }
+        // Catch up with anything changed on the radio while it was away.
+        frequency = nil
+        link.requestState(features: polledFeatures)
+    }
+
+    /// For tests: whether the engine thinks it's keying the radio.
+    var isTransmitting: Bool { q.sync { transmitting } }
 
     // MARK: - Radio -> state
 

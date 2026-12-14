@@ -6,7 +6,9 @@ ctr2bridge: use a Lynovation CTR2 controller (CTR2-Dial MIDI mode) with an Icom 
 
   ctr2bridge monitor [source-filter]   Show every MIDI message the controller sends (use this to fill in the config)
   ctr2bridge ports                      List serial ports (find your CI-V cable)
-  ctr2bridge run <config.json> [-v]     Run the bridge. -v also prints raw CI-V traffic
+  ctr2bridge run <config.json> [-v]     Run the bridge. -v also prints raw CI-V traffic. If the radio is off
+                                        or its cable is out, it waits, and reconnects when the radio is back
+  ctr2bridge check <config.json>        Check a config the way run does, without touching the radio or MIDI
   ctr2bridge actions                    List every action a control can use (Markdown)
 
   ctr2bridge quad export <port> <file.ctr2>
@@ -70,6 +72,18 @@ func listPorts() {
     if ports.isEmpty { print("No serial ports found.") }
     for p in ports { print("/dev/\(p)") }
     print("\nThe IC-7300 MK2 shows up as two usbmodem ports (USB A and USB B). Unplug the radio and run this again to see which pair disappears.")
+}
+
+func check(configPath: String) {
+    do {
+        let bridge = try Bridge(config: try Config.load(path: configPath))
+        try bridge.check()
+        Log.info("\(configPath): OK, \(bridge.controlCount) controls")
+    } catch let error as DecodingError {
+        Log.error("Could not read \(configPath): \(error)"); exit(1)
+    } catch {
+        Log.error("\(configPath): \(error.localizedDescription)"); exit(1)
+    }
 }
 
 func run(configPath: String) {
@@ -207,6 +221,8 @@ case "quad" where args.count >= 5 && args[1] == "write":
     let options = Array(args[5...])
     guard options.allSatisfy({ $0 == "--clear-presses" }) else { print(usage); exit(1) }
     quadWrite(configPath: args[2], base: args[3], out: args[4], clearPresses: options.contains("--clear-presses"))
+case "check" where args.count == 2:
+    check(configPath: args[1])
 case "run" where args.count > 1:
     run(configPath: args[1])
 default:

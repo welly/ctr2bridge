@@ -61,20 +61,29 @@ enum CIV {
 
 /// Talks CI-V over a serial port: the IC-7300 MK2 USB (B) virtual COM port (recommended),
 /// or a CI-V cable on the REMOTE jack.
+///
+/// If the port isn't there (radio off, cable out) or goes away while running, the link waits and
+/// reopens it when it comes back, then reports `onConnectionChange(true)`.
 final class CIVSerialLink: RadioLink {
     var onUpdate: ((RadioUpdate) -> Void)?
+    var onConnectionChange: ((Bool) -> Void)?
     let catalogue: CIVCatalogue
 
     private let path: String
     private let baud: Int
     private let radio: UInt8
     private let me: UInt8
+    /// The open port, or -1 while waiting for it. Only touched on `io`.
     private var fd: Int32 = -1
     private var readSource: DispatchSourceRead?
-    private let ioQueue = DispatchQueue(label: "civ.io")
-    private let writeQueue = DispatchQueue(label: "civ.write")
+    /// Every read, write, open and close happens here, one at a time.
+    private let io = DispatchQueue(label: "civ.io")
+    private var retryTimer: DispatchSourceTimer?
+    private var lastRetryProblem: String?
     private var rx: [UInt8] = []
     private var warned = Set<String>()
+    /// How often to look for the port while it's missing.
+    var retryInterval: TimeInterval = 2
 
     init(port: String, baud: Int, radioAddress: UInt8, controllerAddress: UInt8,
          catalogue: CIVCatalogue = .ic7300MK2) {
@@ -85,44 +94,120 @@ final class CIVSerialLink: RadioLink {
         self.me = controllerAddress
     }
 
+    /// Opens the port. If it isn't there yet, logs that and waits for it rather than failing.
+    /// Throws for other problems (in use by another program, can't be configured).
     func start() throws {
-        fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK)
-        guard fd >= 0 else {
-            throw NSError(domain: "CTR2Bridge", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "Could not open \(path): \(String(cString: strerror(errno)))"])
+        try io.sync {
+            switch openPort() {
+            case .opened:
+                return
+            case .missing(let why):
+                Log.info("CI-V: \(path) isn't there (\(why)). Waiting for the radio: switch it on and check its USB cable.")
+                lastRetryProblem = why
+                startRetrying()
+            case .failed(let why):
+                throw NSError(domain: "CTR2Bridge", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Could not open \(path): \(why)"])
+            }
+        }
+    }
+
+    private enum OpenResult { case opened, missing(String), failed(String) }
+
+    /// On `io`. Opens and configures the port and starts reading.
+    private func openPort() -> OpenResult {
+        let f = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK)
+        guard f >= 0 else {
+            let e = errno, why = String(cString: strerror(e))
+            switch e {
+            case ENOENT, ENXIO, ENODEV: return .missing(why)
+            case EBUSY: return .failed("in use by another program (SDR-Control, a logger, WSJT-X?)")
+            default: return .failed(why)
+            }
         }
         var t = termios()
-        tcgetattr(fd, &t)
+        tcgetattr(f, &t)
         cfmakeraw(&t)
         cfsetspeed(&t, speed_t(baud))
         t.c_cflag |= tcflag_t(CLOCAL | CREAD)
         t.c_cflag &= ~tcflag_t(CCTS_OFLOW | CRTS_IFLOW)   // no hardware flow control
-        guard tcsetattr(fd, TCSANOW, &t) == 0 else {
-            throw NSError(domain: "CTR2Bridge", code: 2,
-                          userInfo: [NSLocalizedDescriptionKey: "Could not configure \(path) at \(baud) baud"])
+        guard tcsetattr(f, TCSANOW, &t) == 0 else {
+            close(f)
+            return .failed("could not set \(baud) baud")
         }
-        tcflush(fd, TCIOFLUSH)
+        tcflush(f, TCIOFLUSH)
 
-        let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: ioQueue)
+        fd = f
+        rx.removeAll()
+        let src = DispatchSource.makeReadSource(fileDescriptor: f, queue: io)
         src.setEventHandler { [weak self] in self?.readAvailable() }
+        src.setCancelHandler { close(f) }
         src.resume()
         readSource = src
         Log.info("CI-V: opened \(path) at \(baud) baud, radio \(String(format: "%02X", radio)), controller \(String(format: "%02X", me))")
+        return .opened
+    }
+
+    /// On `io`. The port has gone (radio switched off, cable pulled): close it and wait for it to return.
+    private func lost(_ why: String) {
+        guard fd >= 0 else { return }
+        readSource?.cancel()          // closes the file descriptor
+        readSource = nil
+        fd = -1
+        rx.removeAll()
+        Log.info("CI-V: lost \(path) (\(why)). Waiting for the radio to come back…")
+        lastRetryProblem = why
+        onConnectionChange?(false)
+        startRetrying()
+    }
+
+    /// On `io`. Tries to reopen the port every `retryInterval` seconds until it works.
+    private func startRetrying() {
+        guard retryTimer == nil else { return }
+        let t = DispatchSource.makeTimerSource(queue: io)
+        t.schedule(deadline: .now() + retryInterval, repeating: retryInterval)
+        t.setEventHandler { [weak self] in
+            guard let self else { return }
+            switch self.openPort() {
+            case .opened:
+                self.retryTimer?.cancel()
+                self.retryTimer = nil
+                self.lastRetryProblem = nil
+                Log.info("CI-V: \(self.path) is back")
+                self.onConnectionChange?(true)
+            case .missing(let why), .failed(let why):
+                // Say so once each time the reason changes, not every couple of seconds.
+                if why != self.lastRetryProblem {
+                    self.lastRetryProblem = why
+                    Log.info("CI-V: still waiting for \(self.path) (\(why))")
+                }
+            }
+        }
+        t.resume()
+        retryTimer = t
+    }
+
+    /// Whether a write or read error means the device itself has gone.
+    private static func meansPortGone(_ e: Int32) -> Bool {
+        [ENXIO, EIO, ENODEV, EBADF, EPIPE].contains(e)
     }
 
     // MARK: - Sending
 
     private func send(_ body: [UInt8]) {
         let bytes = CIV.frame(to: radio, from: me, body)
-        writeQueue.async { [fd] in
-            guard fd >= 0 else { return }
+        io.async { [self] in
+            guard fd >= 0 else { return }      // waiting for the port: nothing to send to
             Log.debug("CI-V >> \(bytes.hex)")
             var written = 0
             while written < bytes.count {
                 let n = bytes[written...].withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count) }
-                if n > 0 { written += n }
-                else if errno == EAGAIN { usleep(1000) }
-                else { Log.error("CI-V write failed: \(String(cString: strerror(errno)))"); return }
+                if n > 0 { written += n; continue }
+                let e = errno
+                if e == EAGAIN || e == EINTR { usleep(1000); continue }
+                if Self.meansPortGone(e) { lost(String(cString: strerror(e))) }
+                else { Log.error("CI-V write failed: \(String(cString: strerror(e)))") }
+                return
             }
             // Leave a short gap between frames (CI-V on the REMOTE jack is a shared half-duplex bus).
             usleep(12_000)
@@ -177,18 +262,26 @@ final class CIVSerialLink: RadioLink {
 
     /// Used at shutdown: write an unkey frame immediately, bypassing the queue.
     func forceUnkey() {
-        guard fd >= 0 else { return }
-        let bytes = CIV.frame(to: radio, from: me, [0x1C, 0x00, 0x00])
-        _ = bytes.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count) }
-        tcdrain(fd)
+        io.sync {
+            guard fd >= 0 else { return }
+            let bytes = CIV.frame(to: radio, from: me, [0x1C, 0x00, 0x00])
+            _ = bytes.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count) }
+            tcdrain(fd)
+        }
     }
 
     // MARK: - Receiving
 
     private func readAvailable() {
         var buf = [UInt8](repeating: 0, count: 512)
+        guard fd >= 0 else { return }
         let n = buf.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, 512) }
-        guard n > 0 else { return }
+        if n == 0 { lost("the port closed"); return }
+        if n < 0 {
+            let e = errno
+            if Self.meansPortGone(e) { lost(String(cString: strerror(e))) }
+            return
+        }
         rx.append(contentsOf: buf[0..<n])
         parseFrames()
     }

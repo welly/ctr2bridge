@@ -5,6 +5,7 @@ import Testing
 /// Records what the engine asks the radio to do.
 final class FakeLink: RadioLink {
     var onUpdate: ((RadioUpdate) -> Void)?
+    var onConnectionChange: ((Bool) -> Void)?
     let catalogue: CIVCatalogue = .ic7300MK2
     private(set) var sets: [(String, Int)] = []
     private(set) var ptt: [Bool] = []

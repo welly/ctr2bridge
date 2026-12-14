@@ -107,7 +107,11 @@ cp config.example.json ~/ctr2.json
 ctr2bridge run ~/ctr2.json
 ```
 
-Add `-v` to see the raw CI-V traffic if something doesn't respond.
+Add `-v` to see the raw CI-V traffic if something doesn't respond. `ctr2bridge check ~/ctr2.json` runs the same
+start-up check without opening the radio's port or MIDI.
+
+The bridge can be left running. If the radio is off when it starts, or is switched off or unplugged while it runs,
+it says so once and waits; when the radio's USB port comes back it reconnects and reads the radio's state again.
 
 ---
 
@@ -279,6 +283,7 @@ Buttons only.
 
 - **Timeout:** transmit drops after `pttTimeoutSeconds` (default 180 s).
 - If the controller disconnects (unplugged, Bluetooth drop) while transmitting, the bridge goes back to receive.
+- If the radio's port goes away while transmitting, the bridge sends receive as soon as the radio is back.
 - When you quit (Ctrl-C), the bridge unkeys the radio, but only if the bridge keyed it. It never touches a transmission started by QSO Director or iDigi.
 - CI-V PTT transmits from the radio's **DATA OFF MOD** source (MIC by default), so a desktop mic in the front mic socket just works.
 

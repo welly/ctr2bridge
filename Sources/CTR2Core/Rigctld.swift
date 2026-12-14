@@ -5,6 +5,7 @@ import Network
 /// Supports the core controls (see `hamlib`); everything else in the catalogue is CI-V only.
 final class RigctldLink: RadioLink {
     var onUpdate: ((RadioUpdate) -> Void)?
+    var onConnectionChange: ((Bool) -> Void)?   // not used: rigctld keeps the radio connection itself
     /// Value kinds and names come from the Icom catalogue; only the ids in `hamlib` below can be used.
     let catalogue: CIVCatalogue = .ic7300MK2
 

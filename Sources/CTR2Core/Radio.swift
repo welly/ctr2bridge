@@ -40,6 +40,8 @@ enum RadioUpdate: Equatable {
 /// set and read by id ("afGain", "agc", "split"...).
 protocol RadioLink: AnyObject {
     var onUpdate: ((RadioUpdate) -> Void)? { get set }
+    /// Called with false when the radio's port goes away and true when it's back (not for the first open).
+    var onConnectionChange: ((Bool) -> Void)? { get set }
     /// The features this radio has: ids, names and value kinds.
     var catalogue: CIVCatalogue { get }
     func start() throws

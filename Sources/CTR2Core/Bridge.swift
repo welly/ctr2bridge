@@ -28,6 +28,11 @@ public final class Bridge {
 
     public var controlCount: Int { config.controls.count }
 
+    /// Runs the start-up check without opening the radio's port or MIDI.
+    public func check() throws {
+        try engine.check()
+    }
+
     public func start() throws {
         try engine.start()
         try input.start()
