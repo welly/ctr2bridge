@@ -17,10 +17,10 @@ struct QuadLayoutEditingTests {
         for (k, v) in before { #expect(numbers(c)[k] == v) }
     }
 
-    @Test func aNewDialLeavesTheRingsDialsFree() throws {
+    @Test func aNewDialTakesTheLowestFreeNumber() throws {
         var c = Config.starter                                     // uses 100, 101, 107, 108
         let d = try c.place(ControlAction("rfGain"), at: slot("knobA.push"))
-        #expect(d.midi == MIDIMatch(type: .cc, channel: 1, number: 106))
+        #expect(d.midi == MIDIMatch(type: .cc, channel: 1, number: 102))
         #expect(d.encoder == .wheelA)
         let r = try c.place(ControlAction("rit"), at: slot("knobD.push"))
         #expect(r.midi.number == 107)                              // shares Knob B's RIT Dial
@@ -74,14 +74,10 @@ struct QuadLayoutEditingTests {
         #expect(throws: QuadLayoutEditError.noFreeButton) { try c.place(ControlAction("split"), at: slot("sw2.short")) }
     }
 
-    @Test func theRingOnlyGetsDialsItCanBeSetTo() throws {
-        var c = Config.starter                                     // uses 100, 101, 107, 108
+    @Test func theRingCanShareAnyKnobsDial() throws {
+        var c = Config.starter
         #expect(try c.place(ControlAction("band"), at: .ring).midi.number == 102)
-        // Already on a Dial the ring can't use: it gets one of its own.
-        #expect(try c.place(ControlAction("rit"), at: .ring).midi.number == 102)
-        #expect(c.control(at: slot("knobB.turn"))?.midi.number == 107)
-        c.controls = (100...105).map { ControlMapping(midi: MIDIMatch(type: .cc, channel: 1, number: $0), action: .feature("x\($0)")) }
-        #expect(throws: QuadLayoutEditError.noFreeRingDial) { try c.place(ControlAction("band"), at: .ring) }
+        #expect(try c.place(ControlAction("rit"), at: .ring).midi.number == 107)
     }
 
     @Test func slotNamesForPeople() {

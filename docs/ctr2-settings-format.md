@@ -110,8 +110,9 @@ Buttons shown (60).
   was left, not a setting.
 - **Gray ring:** with `opt.ringMode_D0` 0, turning the ring sent nothing and only changed the Dial on the screen.
   After the Quad's **Ring CTL** setting was set to Band (Dial 102), it sent CC 102 (2026-12-14). Ring CTL
-  offers Navigation, Fine Tune, Sync2Dial, or one of Dials 100–105 by label. It's `opt.ringMode_D0`:
-  **confirmed** 0 is Navigation and 5 is Dial 102; **likely** 1 Fine Tune, 2 Sync2Dial and 3–8 Dials 100–105. `knobACmd_D0` is the Dial the screen controls (its "Selected Dial Control") and `knobACtl_D0`
+  offers Navigation, Fine Tune, Sync2Dial, or any Dial by label (three pages). It's `opt.ringMode_D0`:
+  **confirmed** 0 is Navigation, 2 Sync2Dial (the ring then sent the selected Dial, 114) and 5 Dial 102;
+  **likely** 1 Fine Tune (written, kept and exported again as 1) and 3–20 Dials 100–117. `knobACmd_D0` is the Dial the screen controls (its "Selected Dial Control") and `knobACtl_D0`
   that Dial's type. **Confirmed**: setting the ring to Dial 113 changed only these two (to 113 and 2). Editing a
   Dial in Edit Dial Setting also moves the ring to that Dial (117, then 115 in earlier exports), so the ring's
   Dial is whichever was selected last. It was on Dial 101 (Volume) in the first export.

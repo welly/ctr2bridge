@@ -32,8 +32,7 @@ extension Config {
 
         // Something already does exactly this: share it. (Not raw CI-V: each one sends its own bytes.)
         if action != .builtIn(.civ),
-           let i = controls.firstIndex(where: { $0.midi.type == kind && $0.action == action && $0.set == set && $0.quad != nil
-               && (slot != .ring || Self.ringDials.contains($0.midi.number)) }) {
+           let i = controls.firstIndex(where: { $0.midi.type == kind && $0.action == action && $0.set == set && $0.quad != nil }) {
             controls[i].quad!.append(slot)
             if let label { controls[i].label = label }
             if let encoder { controls[i].encoder = encoder }
@@ -41,7 +40,7 @@ extension Config {
         }
 
         let channel = controls.first?.midi.channel ?? 1
-        let number = try freeNumber(kind, slot: slot, label: label, quadLabels: quadLabels)
+        let number = try freeNumber(kind, label: label, quadLabels: quadLabels)
         var c = ControlMapping(name: "\(slot.displayName): \(label ?? action.name)",
                                midi: MIDIMatch(type: kind, channel: channel, number: number),
                                action: action, set: set, quad: [slot], label: label)
@@ -73,19 +72,10 @@ extension Config {
         action == .builtIn(.rit) || action == .builtIn(.xit) ? .sliderB : .wheelA
     }
 
-    /// The only Dials the Quad's Ring CTL setting offers.
-    static let ringDials = 100...105
-
-    private func freeNumber(_ kind: MIDIMatch.Kind, slot: QuadSlot, label: String?, quadLabels: [Int: String]?) throws -> Int {
+    private func freeNumber(_ kind: MIDIMatch.Kind, label: String?, quadLabels: [Int: String]?) throws -> Int {
         let used = Set(controls.filter { $0.midi.type == kind }.map(\.midi.number))
         if kind == .cc {
-            let free = (100...117).filter { !used.contains($0) }
-            if slot == .ring {
-                guard let n = free.first(where: Self.ringDials.contains) else { throw QuadLayoutEditError.noFreeRingDial }
-                return n
-            }
-            // Leave the ring's Dials free for as long as there are others.
-            guard let n = free.first(where: { !Self.ringDials.contains($0) }) ?? free.first else { throw QuadLayoutEditError.noFreeDial }
+            guard let n = (100...117).first(where: { !used.contains($0) }) else { throw QuadLayoutEditError.noFreeDial }
             return n
         }
         if let quadLabels {
@@ -102,13 +92,11 @@ extension Config {
 
 public enum QuadLayoutEditError: Error, LocalizedError, Equatable {
     case noFreeDial
-    case noFreeRingDial
     case noFreeButton
 
     public var errorDescription: String? {
         switch self {
         case .noFreeDial: return "All 18 Dials (100–117) are in use. Clear a knob first."
-        case .noFreeRingDial: return "The gray ring can only use Dials 100–105, and all six are in use. Clear a knob that uses one first."
         case .noFreeButton: return "No Button is free (each one is in use or relabelled on the Quad). Clear a press first."
         }
     }

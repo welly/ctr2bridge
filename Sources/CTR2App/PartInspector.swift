@@ -121,8 +121,9 @@ struct SlotEditor: View {
     private var ringHelp: String {
         switch editor.draft.quadRingMode {
         case nil: return "Program Quad won't change the Quad's Ring CTL setting."
-        case .navigation: return "The ring scrolls through what's on the Quad's screen."
-        case .fineTune, .sync2Dial: return "One of the Quad's Ring CTL modes. If the ring sends a Dial that nothing is assigned to, the Log page says which."
+        case .navigation: return "The ring changes menu pages, or the Dial on the Quad's screen. It sends nothing to the radio."
+        case .fineTune: return "On the Quad's Dial page, touch the edge of the screen, then turn the ring to change that Dial by one count a click. After 3 seconds without a turn it goes back to navigating."
+        case .sync2Dial: return "The ring adjusts whichever Dial is selected on the Quad, from any page. The Dial needs a control in this app to do anything. Use the on-screen controls to change pages."
         }
     }
 

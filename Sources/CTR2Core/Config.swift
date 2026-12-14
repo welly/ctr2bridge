@@ -228,7 +228,7 @@ public enum QuadRingMode: String, Codable, CaseIterable {
         }
     }
 
-    /// `opt.ringMode_D0`. The Dials 100-105 follow, from 3.
+    /// `opt.ringMode_D0`. The Dials 100-117 follow, from 3.
     var value: Int { Self.allCases.firstIndex(of: self)! }
 }
 

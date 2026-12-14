@@ -176,9 +176,10 @@ struct QuadLayoutTests {
         #expect(try QuadSettings(bytes: fixture()).applying(c).settings["opt.ringMode_D0"] == "5")
     }
 
-    @Test func theRingRefusesDialsTheQuadDoesNotOffer() throws {
-        let c = try config(#"{ "midi": { "type": "cc", "channel": 1, "number": 110 }, "action": "band", "quad": ["ring"] }"#)
-        #expect(throws: QuadLayoutError.self) { try QuadSettings(bytes: fixture()).applying(c) }
+    /// The Quad's Ring Ctl menu has three pages of Dials, so all 18.
+    @Test func theRingCanHaveTheLastDial() throws {
+        let c = try config(#"{ "midi": { "type": "cc", "channel": 1, "number": 117 }, "action": "band", "quad": ["ring"] }"#)
+        #expect(try QuadSettings(bytes: fixture()).applying(c).settings["opt.ringMode_D0"] == "20")
     }
 
     @Test(arguments: zip(QuadRingMode.allCases, ["0", "1", "2"]))

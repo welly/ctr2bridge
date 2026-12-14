@@ -269,10 +269,7 @@ extension QuadSettings {
                     used[slot] = who
                     if slot == .ring {
                         guard map == 0 else { problems.append("\(who): the ring can only be written in map 0 (not yet decoded for map 1)"); continue }
-                        guard Config.ringDials.contains(c.midi.number) else {
-                            problems.append("\(who): the Quad's ring can only use Dials 100–105, not \(c.midi.number)"); continue
-                        }
-                        // Ring CTL: 0 Navigation, 1 Fine Tune, 2 Sync2Dial, then Dials 100–105.
+                        // Ring CTL: 0 Navigation, 1 Fine Tune, 2 Sync2Dial, then Dials 100–117.
                         set("opt.ringMode_D0", "\(c.midi.number - 100 + 3)", "ring (Ring CTL)")
                     } else if let k = slot.knobIndex {
                         set("knobCtl_D\(Self.hex(knobBase + k))", "\(c.midi.number)", "\(slot)")
@@ -326,7 +323,7 @@ extension QuadSettings {
         let handled = Set(config.controls.map { $0.midi })
         let channel = config.controls.first?.midi.channel ?? 1
         var warnings: [String] = []
-        if map == 0, used[.ring] == nil, let m = Int(s["opt.ringMode_D0"] ?? ""), (3...8).contains(m),
+        if map == 0, used[.ring] == nil, let m = Int(s["opt.ringMode_D0"] ?? ""), (3...20).contains(m),
            !handled.contains(MIDIMatch(type: .cc, channel: channel, number: m + 97)) {
             warnings.append("ring sends CC \(m + 97), which the config doesn't use")
         }

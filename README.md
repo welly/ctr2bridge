@@ -83,7 +83,7 @@ After that the bridge starts with the app, finds the radio's USB (B) port and li
 
 ### Change what a control does
 
-On **Controls**, click a knob, a switch or the gray ring, then choose an action for each turn or press. The gray ring can have an action, or one of the Quad's own modes: Navigation, Fine Tune or Sync2Dial. Programming the Quad sets its **Ring CTL** setting to match. The ring and Knobs A, B and C click, so they suit things you pick from a list, such as bands; Knob D turns smoothly, which suits tuning. Press **Save** (⌘S) to back up the old config and restart the bridge with the new one. Until then nothing changes, and Edit > Undo works.
+On **Controls**, click a knob, a switch or the gray ring, then choose an action for each turn or press. The gray ring can have an action, or one of the Quad's own modes: Navigation (change pages or the Dial on the screen), Fine Tune (touch the edge of the Dial page, then nudge that Dial) or Sync2Dial (adjust whichever Dial is selected). Programming the Quad sets its **Ring CTL** setting to match. The ring and Knobs A, B and C click, so they suit things you pick from a list, such as bands; Knob D turns smoothly, which suits tuning. Press **Save** (⌘S) to back up the old config and restart the bridge with the new one. Until then nothing changes, and Edit > Undo works.
 
 A change here tells the bridge what to do with each number. The Quad must send the same numbers, so **program the Quad** after assigning a new knob or press, or after changing a label or a Dial type.
 
@@ -200,7 +200,7 @@ macOS names the ports after the USB socket, so a fixed path stops working if the
    ```
 
    Places: `knobA` to `knobD` with `.turn`, `.push` (push and turn), `.short` or `.long`; `sw1` and `sw2` with
-   `.short` or `.long`; and `ring`. Turns and the ring need a CC control (Dials 100–117; only 100–105 for the ring), presses a note
+   `.short` or `.long`; and `ring`. Turns and the ring need a CC control (Dials 100–117), presses a note
    (Buttons 1–60). A control can be in more than one place. For one of the Quad's own ring modes, leave `ring` out and set
    `"quadRingMode"` at the top level to `navigation`, `fineTune` or `sync2Dial`. The Dial type comes from `"encoder"`, and PTT's
    note (96–99) becomes the Quad's PTT->MIDI setting.
