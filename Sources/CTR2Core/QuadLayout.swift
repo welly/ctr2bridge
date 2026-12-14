@@ -30,8 +30,9 @@ extension Config {
         }
         clear(slot)
 
-        // Something already does exactly this: share it.
-        if let i = controls.firstIndex(where: { $0.midi.type == kind && $0.action == action && $0.set == set && $0.quad != nil }) {
+        // Something already does exactly this: share it. (Not raw CI-V: each one sends its own bytes.)
+        if action != .builtIn(.civ),
+           let i = controls.firstIndex(where: { $0.midi.type == kind && $0.action == action && $0.set == set && $0.quad != nil }) {
             controls[i].quad!.append(slot)
             if let label { controls[i].label = label }
             if let encoder { controls[i].encoder = encoder }

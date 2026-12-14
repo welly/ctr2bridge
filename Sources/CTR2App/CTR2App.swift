@@ -6,19 +6,23 @@ import SwiftUI
 struct CTR2App: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model: BridgeModel
+    @State private var editor: ConfigEditor
     @State private var login = LaunchAtLogin()
 
     init() {
         let m = BridgeModel()
+        let e = ConfigEditor(model: m)
         _model = State(initialValue: m)
+        _editor = State(initialValue: e)
         AppDelegate.model = m
+        AppDelegate.editor = e
     }
 
     var body: some Scene {
         Window("CTR2 Bridge", id: MainWindow.id) {
-            MainWindow(model: model)
+            MainWindow(model: model, editor: editor)
         }
-        .defaultSize(width: 900, height: 640)
+        .defaultSize(width: 1100, height: 720)
 
         MenuBarExtra {
             MenuContent(model: model, login: login)
@@ -37,6 +41,7 @@ struct CTR2App: App {
 /// (so starting at login stays in the menu bar).
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var model: BridgeModel?
+    @MainActor static var editor: ConfigEditor?
     /// The window was closed when the app last quit: SwiftUI still opens it at launch, so it closes itself once.
     @MainActor static var launchHidden = UserDefaults.standard.object(forKey: MainWindow.wasOpenKey) as? Bool == false
 
@@ -51,8 +56,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        AppTerminating.flag = true
-        return .terminateNow
+        let reply: NSApplication.TerminateReply = MainActor.assumeIsolated {
+            guard let editor = Self.editor, editor.hasChanges else { return .terminateNow }
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Save your changes to the config?"
+            alert.informativeText = "If you don't save, the bridge keeps the config it has now."
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Don't Save")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                editor.save()
+                return editor.hasChanges ? .terminateCancel : .terminateNow
+            case .alertSecondButtonReturn: return .terminateCancel
+            default: return .terminateNow
+            }
+        }
+        if reply == .terminateNow { AppTerminating.flag = true }
+        return reply
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

@@ -90,4 +90,11 @@ struct QuadLayoutEditingTests {
         let engine = Engine(config: c, link: FakeLink())
         try engine.check()
     }
+
+    @Test func rawCommandsAreNeverShared() throws {
+        var c = Config.starter
+        let a = try c.place(.builtIn(.civ), at: QuadSlot("knobA.short")!)
+        let b = try c.place(.builtIn(.civ), at: QuadSlot("knobA.long")!)
+        #expect(a.midi.number != b.midi.number)
+    }
 }

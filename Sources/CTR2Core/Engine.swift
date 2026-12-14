@@ -515,48 +515,60 @@ final class Engine {
     /// Stops start-up with a clear message if a control names something the radio doesn't have,
     /// or a `set`/`values` that doesn't fit the feature.
     private func checkControls() throws {
-        var problems: [String] = []
-        for ctl in cfg.controls {
+        let found = Self.review(cfg.controls, catalogue: link.catalogue)
+        for (midi, m) in found.modes where modeButtons[midi] == nil { modeButtons[midi] = m }
+        for (midi, b) in found.raw where rawCommands[midi] == nil { rawCommands[midi] = b }
+        if !found.problems.isEmpty { throw EngineError.badControls(found.problems.map(\.message)) }
+    }
+
+    /// The start-up check, without a link: problems by control index, plus what the engine keeps from it.
+    static func review(_ controls: [ControlMapping], catalogue: CIVCatalogue)
+        -> (problems: [ControlProblem], modes: [(MIDIMatch, RadioMode)], raw: [(MIDIMatch, [UInt8])]) {
+        var problems: [ControlProblem] = []
+        var modes: [(MIDIMatch, RadioMode)] = []
+        var raw: [(MIDIMatch, [UInt8])] = []
+        for (i, ctl) in controls.enumerated() {
             let what = "\(ctl.name ?? "\(ctl.midi.type.rawValue) \(ctl.midi.number)") (\"\(ctl.action.name)\")"
+            func problem(_ why: String) { problems.append(ControlProblem(control: i, message: "\(what): \(why)", why: why)) }
             switch ctl.action {
             case .builtIn(let action):
                 if action == .mode {
                     let names = RadioMode.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ", ")
                     if case .name(let s)? = ctl.set,
                        let m = RadioMode.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(s) == .orderedSame }) {
-                        if modeButtons[ctl.midi] == nil { modeButtons[ctl.midi] = m }
+                        modes.append((ctl.midi, m))
                     } else {
-                        problems.append("\(what): \"mode\" needs \"set\" with one of \(names)")
+                        problem("\"mode\" needs \"set\" with one of \(names)")
                     }
-                    if ctl.values != nil { problems.append("\(what): \"values\" doesn't apply to \"mode\"; use \"modeCycle\" and \"modes\"") }
+                    if ctl.values != nil { problem("\"values\" doesn't apply to \"mode\"; use \"modeCycle\" and \"modes\"") }
                 } else if ctl.set != nil || ctl.values != nil {
-                    problems.append("\(what): \"set\" and \"values\" only apply to radio features and \"mode\"")
+                    problem("\"set\" and \"values\" only apply to radio features and \"mode\"")
                 }
                 if action == .civ {
-                    if let p = Self.checkRaw(ctl.bytes) { problems.append("\(what): \(p)") }
-                    else if rawCommands[ctl.midi] == nil { rawCommands[ctl.midi] = parseHexBytes(ctl.bytes!) }
+                    if let p = checkRaw(ctl.bytes) { problem(p) }
+                    else { raw.append((ctl.midi, parseHexBytes(ctl.bytes!)!)) }
                 } else if ctl.bytes != nil {
-                    problems.append("\(what): \"bytes\" only applies to \"civ\"")
+                    problem("\"bytes\" only applies to \"civ\"")
                 }
             case .feature(let id):
-                if ctl.bytes != nil { problems.append("\(what): \"bytes\" only applies to \"civ\"") }
-                guard let f = link.catalogue[id] else {
-                    problems.append("\(what): unknown action. Built in: \(Action.allCases.map(\.rawValue).joined(separator: ", ")). "
-                                    + "Radio features: \(link.catalogue.features.map(\.id).joined(separator: ", "))")
+                if ctl.bytes != nil { problem("\"bytes\" only applies to \"civ\"") }
+                guard let f = catalogue[id] else {
+                    problem("unknown action. Built in: \(Action.allCases.map(\.rawValue).joined(separator: ", ")). "
+                            + "Radio features: \(catalogue.features.map(\.id).joined(separator: ", "))")
                     continue
                 }
                 if let v = ctl.set, v.resolve(for: f) == nil {
-                    problems.append("\(what): \"set\": \(v) doesn't fit (\(Self.allowed(f)))")
+                    problem("\"set\": \(v) doesn't fit (\(allowed(f)))")
                 }
                 for v in ctl.values ?? [] where v.resolve(for: f) == nil {
-                    problems.append("\(what): \"values\": \(v) doesn't fit (\(Self.allowed(f)))")
+                    problem("\"values\": \(v) doesn't fit (\(allowed(f)))")
                 }
-                if case .level = f.kind, !Self.isKnob(ctl, f), ctl.set == nil {
-                    problems.append("\(what): a button on a level needs \"set\", e.g. \"set\": 128")
+                if case .level = f.kind, !isKnob(ctl, f), ctl.set == nil {
+                    problem("a button on a level needs \"set\", e.g. \"set\": 128")
                 }
             }
         }
-        if !problems.isEmpty { throw EngineError.badControls(problems) }
+        return (problems, modes, raw)
     }
 
     /// Why a "civ" control's bytes can't be sent, or nil if they're fine.

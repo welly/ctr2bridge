@@ -8,13 +8,17 @@ struct MainWindow: View {
     static let wasOpenKey = "mainWindowWasOpen"
 
     let model: BridgeModel
+    let editor: ConfigEditor
 
     enum Tab: String, CaseIterable, Identifiable {
-        case status = "Status", log = "Log"
+        case status = "Status", controls = "Controls", radio = "Radio", history = "History", log = "Log"
         var id: String { rawValue }
         var symbol: String {
             switch self {
             case .status: return "dial.medium"
+            case .controls: return "slider.horizontal.3"
+            case .radio: return "antenna.radiowaves.left.and.right"
+            case .history: return "clock.arrow.circlepath"
             case .log: return "text.alignleft"
             }
         }
@@ -31,10 +35,13 @@ struct MainWindow: View {
         } detail: {
             switch tab {
             case .status: StatusView(model: model)
+            case .controls: ControlsView(model: model, editor: editor)
+            case .radio: RadioSettingsView(editor: editor)
+            case .history: HistoryView(editor: editor)
             case .log: LogView(model: model)
             }
         }
-        .frame(minWidth: 720, minHeight: 480)
+        .frame(minWidth: 940, minHeight: 600)
         .background(WindowFinder { window in
             if AppDelegate.launchHidden {
                 AppDelegate.launchHidden = false
