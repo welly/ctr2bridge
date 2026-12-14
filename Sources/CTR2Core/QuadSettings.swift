@@ -47,6 +47,22 @@ public struct QuadSettings {
     /// The layout MIDI mode is using: 0 or 1 (`opt.map_D`).
     public var activeMap: Int { Int(self["opt.map_D"] ?? "0") ?? 0 }
 
+    /// The active map's name, shown on the Quad's screen in MIDI mode ("SmartSDR" by default).
+    public var mapName: String? { self["opt.dialMapName_D\(activeMap)"] }
+
+    /// Renames the active map.
+    public mutating func setMapName(_ name: String) throws {
+        guard Self.isValidMapName(name) else { throw QuadProgrammerError.badMapName(name) }
+        try set("opt.dialMapName_D\(activeMap)", name)
+    }
+
+    /// 1–8 characters (as long as the default "SmartSDR"), plain ASCII that's safe in the file.
+    public static func isValidMapName(_ name: String) -> Bool {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " -_./"))
+        return (1...8).contains(name.count) && name.allSatisfy { $0.isASCII }
+            && name.unicodeScalars.allSatisfy { allowed.contains($0) } && name.trimmingCharacters(in: .whitespaces) == name
+    }
+
     /// The active map's Button labels, by Button number (1–60).
     public var buttonLabels: [Int: String] {
         let base = activeMap == 0 ? 0 : 0x3c

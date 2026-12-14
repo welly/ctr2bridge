@@ -109,7 +109,7 @@ struct XModemTests {
 /// A settings file shaped like a v3.00.00 export: same keys and table sizes for map 0 and map 1, `\n\r` lines.
 private func fixture(map: Int = 0) -> [UInt8] {
     var l = ["### SOF=EX", "### CTR2-Dial Export File - v3.00.00", "", "### SOF=IN", "### CTR2-Dial Initialization File", "",
-             "Version=v3.00.00", "opt.map_D=\(map)", "opt.pttCtrl_D=99", "macro0=cq cq de test =k",
+             "Version=v3.00.00", "opt.map_D=\(map)", "opt.dialMapName_D0=SmartSDR", "opt.dialMapName_D1=THETIS", "opt.pttCtrl_D=99", "macro0=cq cq de test =k",
              "knobACmd_D0=101", "knobACtl_D0=1"]
     for i in 0..<0x24 { l.append("dialType_D\(String(i, radix: 16))=1") }
     for i in 0..<0x24 { l.append("dialLbl_D\(String(i, radix: 16))=Dial\(100 + i % 0x12)") }
@@ -283,6 +283,30 @@ struct QuadLayoutTests {
 
 @Suite("Programming the Quad")
 struct QuadProgrammerTests {
+    @Test func renamesTheActiveMap() throws {
+        var s = try QuadSettings(bytes: fixture())
+        #expect(s.mapName == "SmartSDR")
+        try s.setMapName("IC-7300")
+        #expect(s.mapName == "IC-7300")
+        #expect(s["opt.dialMapName_D1"] == "THETIS")
+        #expect(throws: QuadProgrammerError.badMapName("Too long name")) { try s.setMapName("Too long name") }
+        #expect(!QuadSettings.isValidMapName("a=b"))
+        #expect(!QuadSettings.isValidMapName(""))
+        #expect(!QuadSettings.isValidMapName(" lead"))
+    }
+
+    @Test func prepareListsTheRenameWithTheLayout() throws {
+        let export = try QuadSettings(bytes: fixture())
+        let same = try QuadProgrammer.prepare(Config.starter, onto: export, clearUnusedPresses: false, mapName: "SmartSDR")
+        #expect(!same.changes.contains { $0.hasPrefix("Map name") })
+        let renamed = try QuadProgrammer.prepare(Config.starter, onto: export, clearUnusedPresses: false, mapName: "IC-7300")
+        #expect(renamed.changes.contains("Map name: SmartSDR → IC-7300"))
+        #expect(renamed.settings.mapName == "IC-7300")
+        #expect(throws: QuadProgrammerError.badMapName("x=y")) {
+            try QuadProgrammer.prepare(Config.starter, onto: export, clearUnusedPresses: false, mapName: "x=y")
+        }
+    }
+
     @Test func findsTheQuadByName() {
         let ports = [USBSerialPort(path: "/dev/cu.usbmodem141103", vendorID: 0x0C26, productName: "IC-7300MK2"),
                      USBSerialPort(path: "/dev/cu.usbmodem14301", productName: "M5STACK_DIAL")]

@@ -66,6 +66,7 @@ struct ControlsView: View {
     let model: BridgeModel
     @Bindable var editor: ConfigEditor
     @State private var part: QuadPart = .knob(.knobD)
+    @State private var session: QuadSession?
 
     var body: some View {
         HSplitView {
@@ -79,7 +80,17 @@ struct ControlsView: View {
                 .frame(minWidth: 340, idealWidth: 380, maxWidth: 460)
         }
         .navigationTitle("Controls")
-        .toolbar { SaveButtons(editor: editor) }
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { session = QuadSession(editor: editor) } label: {
+                    Label("Program Quad…", systemImage: "square.and.arrow.down.on.square")
+                        .labelStyle(.titleAndIcon)
+                }
+                .help("Back up the Quad and write this layout to it")
+            }
+            SaveButtons(editor: editor)
+        }
+        .sheet(item: $session) { s in ProgramQuadSheet(session: s) }
     }
 }
 

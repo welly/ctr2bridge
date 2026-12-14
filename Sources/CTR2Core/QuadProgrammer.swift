@@ -57,6 +57,20 @@ public enum QuadProgrammer {
         return screenText(after)
     }
 
+    /// What to send: the config's layout written into a fresh export (and the map renamed, if asked).
+    /// Throws `QuadLayoutError.problems` if the config can't be written, or `QuadProgrammerError.badMapName`.
+    public static func prepare(_ config: Config, onto export: QuadSettings, clearUnusedPresses: Bool,
+                               mapName: String? = nil) throws -> QuadLayoutResult {
+        var result = try export.applying(config, clearUnusedPresses: clearUnusedPresses)
+        if let mapName, mapName != result.settings.mapName {
+            guard QuadSettings.isValidMapName(mapName) else { throw QuadProgrammerError.badMapName(mapName) }
+            let old = result.settings.mapName ?? "?"
+            try result.settings.setMapName(mapName)
+            result.changes.append("Map name: \(old) → \(mapName)")
+        }
+        return result
+    }
+
     /// Saves an export into `folder` as quad-<UTC time>.ctr2, never overwriting. Returns where.
     public static func saveBackup(_ data: [UInt8], in folder: URL) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -90,6 +104,7 @@ public enum QuadProgrammerError: Error, LocalizedError, Equatable {
     case tooBig
     case unknownFirmware(String?)
     case importFailed(String, quadSaid: String)
+    case badMapName(String)
 
     public var errorDescription: String? {
         switch self {
@@ -99,6 +114,8 @@ public enum QuadProgrammerError: Error, LocalizedError, Equatable {
             return "That file is too big to be a Quad settings file."
         case .unknownFirmware(let v):
             return "That file is for firmware \(v ?? "?"); settings files have only been worked out for \(QuadProgrammer.knownFirmware)."
+        case .badMapName(let n):
+            return "\"\(n)\" can't be the map name: use 1 to 8 letters, digits, spaces or - _ . /"
         case .importFailed(let why, let said):
             return said.isEmpty ? "\(why). Nothing was changed on the Quad unless it says otherwise."
                                 : "\(why). The Quad said:\n\(said)"
