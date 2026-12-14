@@ -65,6 +65,10 @@ final class ConfigEditor {
         }
     }
 
+    func setRing(_ mode: QuadRingMode, undo: UndoManager?) {
+        change(undo, "Change Gray ring") { $0.setRing(mode) }
+    }
+
     func clear(_ slot: QuadSlot, undo: UndoManager?) {
         change(undo, "Clear \(slot.displayName)") { $0.clear(slot) }
     }

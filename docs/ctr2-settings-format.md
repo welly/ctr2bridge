@@ -108,7 +108,10 @@ Buttons shown (60).
 - `opt.ringMode_D0/_D1`, `opt.numEncoders=4`, `opt.knobARev`, `opt.knobBRev`: not decoded.
 - `gCtrlMnuShift`: 3 after editing Knob A in the Controls menu, 2 after editing SW2; it records where that menu
   was left, not a setting.
-- **Gray ring:** `knobACmd_D0` is the Dial the ring controls (its "Selected Dial Control") and `knobACtl_D0`
+- **Gray ring:** with `opt.ringMode_D0` 0, turning the ring sent nothing and only changed the Dial on the screen.
+  After the Quad's **Ring CTL** setting was set to Band (Dial 102), it sent CC 102 (2026-12-14). Ring CTL
+  offers Navigation, Fine Tune, Sync2Dial, or one of Dials 100–105 by label. It's `opt.ringMode_D0`:
+  **confirmed** 0 is Navigation and 5 is Dial 102; **likely** 1 Fine Tune, 2 Sync2Dial and 3–8 Dials 100–105. `knobACmd_D0` is the Dial the screen controls (its "Selected Dial Control") and `knobACtl_D0`
   that Dial's type. **Confirmed**: setting the ring to Dial 113 changed only these two (to 113 and 2). Editing a
   Dial in Edit Dial Setting also moves the ring to that Dial (117, then 115 in earlier exports), so the ring's
   Dial is whichever was selected last. It was on Dial 101 (Volume) in the first export.
@@ -122,7 +125,7 @@ One change at a time on the Quad, then export again and compare:
 1. ~~Give Knob A's long press a Button~~: done, slot 5 is Knob A long.
 2. ~~Give SW2 short a different Button~~: done, slot 2 is SW2 short.
 3. ~~Set spare Dials to WheelB, WheelB-r and Buttons wheel~~: done, all six type codes confirmed.
-4. ~~Assign the gray ring to a Dial~~: done, it's `knobACmd_D0` / `knobACtl_D0`.
+4. ~~Assign the gray ring to a Dial~~: done, it's `opt.ringMode_D0` (Ring CTL).
 
 Still open, none of it needed to write a MIDI layout: knob slots 0/1, the rest of the `knobACmd`/`knobBCmd`
 tables, `opt.ringMode`. Next: write a file and try an import, with an export as the backup to restore.

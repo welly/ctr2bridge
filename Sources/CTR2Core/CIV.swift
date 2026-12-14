@@ -144,7 +144,7 @@ final class CIVSerialLink: RadioLink {
         if portSetting.caseInsensitiveCompare(Self.auto) == .orderedSame {
             switch IcomPortFinder.usbB(in: listPorts(), serial: usbSerial) {
             case .success(let found):
-                if found.path != path { Log.info("CI-V: found \(found.radio), USB (B) is \(found.path)") }
+                if found.path != path { Log.info("CI-V: found the radio, USB (B) is \(found.path)") }
                 path = found.path
             case .failure(.severalRadios(let names)):
                 return .failed(IcomPortFinder.Failure.severalRadios(names).description)

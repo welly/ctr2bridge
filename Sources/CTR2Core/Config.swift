@@ -26,7 +26,8 @@ public enum EncoderMode: String, Codable, CaseIterable {
 /// Everything else is a catalogue feature named by its id (see `ControlAction`).
 public enum Action: String, Codable, CaseIterable {
     // knobs
-    case tune, keySpeed, cwPitch, rit, xit
+    /// `band`, `tuningStep` and `modeStep` move through `bands`, `tuningSteps` and `modes`, one for each click.
+    case tune, tuningStep, band, modeStep, keySpeed, cwPitch, rit, xit
     // buttons
     /// Tuning step: `stepCycle` goes up and wraps round; `stepDown` goes down and stops at the smallest;
     /// `stepReset` goes back to the first.
@@ -44,7 +45,7 @@ public enum Action: String, Codable, CaseIterable {
 
     public var isKnob: Bool {
         switch self {
-        case .tune, .keySpeed, .cwPitch, .rit, .xit: return true
+        case .tune, .tuningStep, .band, .modeStep, .keySpeed, .cwPitch, .rit, .xit: return true
         default: return false
         }
     }
@@ -215,6 +216,22 @@ public struct LinkConfig: Codable, Equatable {
     }
 }
 
+/// What the Quad's gray ring does when it isn't given a Dial: the first three choices of its Ring CTL setting.
+public enum QuadRingMode: String, Codable, CaseIterable {
+    case navigation, fineTune, sync2Dial
+
+    public var title: String {
+        switch self {
+        case .navigation: return "Navigation"
+        case .fineTune: return "Fine Tune"
+        case .sync2Dial: return "Sync2Dial"
+        }
+    }
+
+    /// `opt.ringMode_D0`. The Dials 100-105 follow, from 3.
+    var value: Int { Self.allCases.firstIndex(of: self)! }
+}
+
 public struct Config: Codable, Equatable {
     /// Only use MIDI sources whose name contains this (case-insensitive). Empty or missing = all sources.
     public var midiSource: String?
@@ -234,6 +251,8 @@ public struct Config: Codable, Equatable {
     public var pollSeconds: Double?
     /// Safety: drop PTT after this many seconds of continuous transmit. Default 180. 0 disables (not advised).
     public var pttTimeoutSeconds: Double?
+    /// The Quad's Ring CTL when no control is placed on the ring. Missing = leave it as it is on the Quad.
+    public var quadRingMode: QuadRingMode?
     public var controls: [ControlMapping]
 
     public init(midiSource: String? = nil, link: LinkConfig, tuningSteps: [Int]? = nil, snapToStep: Bool? = nil,

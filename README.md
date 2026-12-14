@@ -8,6 +8,8 @@ iDigi                                                 --USB (A) virtual COM port
 QSO Director -------------------------------------------- LAN -------------------------------------------> IC-7300 MK2
 ```
 
+> **This is a beta.** It has been used at one station, with one radio and one Quad (firmware v3.00.00). It can key your transmitter: please read [PTT safety](#ptt-safety), and try PTT into a dummy load first. Reports are very welcome under [Issues](https://github.com/welly/ctr2bridge/issues). Say which Quad firmware you have and attach the log, but not Quad backups, which hold your CW macros.
+
 The MK2's single USB-C cable carries **two** virtual serial ports, USB (A) and USB (B). iDigi keeps USB (A) and the bridge takes USB (B), so they never compete for the same port. The bridge polls the radio about once a second, so it still sees changes made by QSO Director, iDigi or the front panel.
 
 CW keying through the Quad's paddle and key ports isn't implemented yet (planned). For now, use your paddle in the radio's KEY jack. PTT is included (see [PTT safety](#ptt-safety)).
@@ -17,7 +19,6 @@ CW keying through the Quad's paddle and key ports isn't implemented yet (planned
 - macOS 14 or later.
 - The USB-C cable between the radio and the Mac.
 - A CTR2-Quad with CTR2-Dial firmware. Programming it from the app needs firmware v3.00.00 and its USB cable.
-- **Xcode Command Line Tools** to build the app: `xcode-select --install`
 
 ## 2. Radio settings (IC-7300 MK2)
 
@@ -44,9 +45,13 @@ The Quad must be in **MIDI mode**. If it boots into Flex mode, go to the last pa
 
 It shows up in macOS as `M5STACK_DIAL`.
 
-## 4. Build and install the app
+## 4. Install the app
 
-From this folder:
+Download `CTR2-Bridge-<version>.zip` from [Releases](https://github.com/welly/ctr2bridge/releases), unzip it and move **CTR2 Bridge.app** to Applications. It runs on Intel and Apple Silicon Macs.
+
+The app isn't notarised by Apple, so the first time you open it macOS will refuse. Go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
+
+To build it yourself instead, install the Xcode Command Line Tools (`xcode-select --install`) and run this from this folder:
 
 ```bash
 ./scripts/build-app.sh --install
@@ -56,7 +61,14 @@ This puts **CTR2 Bridge** in `~/Applications`. Without `--install` it's left in 
 
 ## 5. Use it
 
-Open CTR2 Bridge. The bridge starts by itself, finds the radio's USB (B) port and listens to the Quad.
+The first time, the bridge is switched off. Before switching it on:
+
+1. Check the radio settings in section 2.
+2. On **Controls**, [program the Quad](#program-the-quad) so it matches the app's layout. If it doesn't match, the first turn of a knob can send the volume to full.
+3. On **Radio**, check the bands. They follow the UK band plan.
+4. Turn the volume down, then switch on **Bridge on** on the Status page.
+
+After that the bridge starts with the app, finds the radio's USB (B) port and listens to the Quad.
 
 - **While the window is open** the app is in the Dock. **Close the window** and it carries on as a dial icon in the menu bar, with the radio's frequency, the tuning step, a Bridge On switch and Start at Login. Opening the app again brings the window back.
 - It can be left running. If the radio's USB cable comes out, the bridge waits and reconnects when it's back, in any USB socket. If the radio is switched off, its ports stay and the app shows it as not answering.
@@ -71,7 +83,7 @@ Open CTR2 Bridge. The bridge starts by itself, finds the radio's USB (B) port an
 
 ### Change what a control does
 
-On **Controls**, click a knob, a switch or the gray ring, then choose an action for each turn or press. Press **Save** (⌘S) to back up the old config and restart the bridge with the new one. Until then nothing changes, and Edit > Undo works.
+On **Controls**, click a knob, a switch or the gray ring, then choose an action for each turn or press. The gray ring can have an action, or one of the Quad's own modes: Navigation, Fine Tune or Sync2Dial. Programming the Quad sets its **Ring CTL** setting to match. The ring and Knobs A, B and C click, so they suit things you pick from a list, such as bands; Knob D turns smoothly, which suits tuning. Press **Save** (⌘S) to back up the old config and restart the bridge with the new one. Until then nothing changes, and Edit > Undo works.
 
 A change here tells the bridge what to do with each number. The Quad must send the same numbers, so **program the Quad** after assigning a new knob or press, or after changing a label or a Dial type.
 
@@ -100,6 +112,7 @@ The first time it runs, the app copies `~/ctr2.json` if there is one (the origin
 
 ## PTT safety
 
+- Band changes, and mode changes made with a knob, are ignored while the bridge is transmitting.
 - **Timeout:** transmit drops after the PTT timeout on the Radio page (180 s by default).
 - If the controller disconnects (unplugged, Bluetooth drop) while transmitting, the bridge goes back to receive.
 - If the radio's port goes away while transmitting, the bridge sends receive as soon as the radio is back.
@@ -116,8 +129,9 @@ The first time it runs, the app copies `~/ctr2.json` if there is one (the origin
 - **"Frequency not known yet" in the log, or the radio isn't answering:** check that it's on, that USB (B) Function is CI-V, and that the CI-V address on the Radio page matches. Then switch on Show raw CI-V on the Log page and look for `CI-V <<` lines.
 - **The radio's port is busy:** another program has it. If you've used the command-line tool, stop any `ctr2bridge run`.
 - **A knob goes the wrong way or jumps:** its Dial type on the Quad doesn't match the config. Program the Quad.
+- **The gray ring does nothing:** program the Quad, then check that its **Ring CTL** setting shows the label you gave the ring. On Navigation, turning it only changes which Dial is on the Quad's screen.
 - **A knob or press does nothing:** program the Quad if you've only just assigned it. Otherwise check that the Quad is in MIDI mode and that Status shows it connected.
-- **The Quad's screen doesn't show the frequency:** that's expected. MIDI mode is one-way, so the screen only shows labels and its own slider positions.
+- **The Quad's screen doesn't show the frequency or the tuning step:** that's expected. The Mac shows the step for a moment when you change it (you can switch this off on the Status page). MIDI mode is one-way, so the screen only shows labels and its own slider positions.
 - **RIT jumps after using XIT (or the other way round):** the radio has one offset for both, but two SliderB knobs each keep their own position. Make both WheelA.
 
 ---
@@ -186,8 +200,9 @@ macOS names the ports after the USB socket, so a fixed path stops working if the
    ```
 
    Places: `knobA` to `knobD` with `.turn`, `.push` (push and turn), `.short` or `.long`; `sw1` and `sw2` with
-   `.short` or `.long`; and `ring`. Turns and the ring need a CC control (Dials 100–117), presses a note
-   (Buttons 1–60). A control can be in more than one place. The Dial type comes from `"encoder"`, and PTT's
+   `.short` or `.long`; and `ring`. Turns and the ring need a CC control (Dials 100–117; only 100–105 for the ring), presses a note
+   (Buttons 1–60). A control can be in more than one place. For one of the Quad's own ring modes, leave `ring` out and set
+   `"quadRingMode"` at the top level to `navigation`, `fineTune` or `sync2Dial`. The Dial type comes from `"encoder"`, and PTT's
    note (96–99) becomes the Quad's PTT->MIDI setting.
 
 2. Export the Quad's settings. The Quad has its own serial port, not one of the radio's two (here it's
@@ -247,6 +262,9 @@ This list is generated: `ctr2bridge actions` prints it, and a test fails if it a
 | Action | On | Does |
 |---|---|---|
 | `tune` | knob | VFO, in the current tuning step |
+| `tuningStep` | knob | Larger or smaller tuning step from `tuningSteps`, one per click, stopping at the ends |
+| `band` | knob | Next or previous band in `bands`, one per click, remembering the last frequency and mode on each |
+| `modeStep` | knob | Next or previous mode in `modes`, one per click, stopping at the ends |
 | `keySpeed` | knob | Keyer speed in WPM, 6–48 (for your paddle) |
 | `cwPitch` | knob | CW pitch in 5 Hz steps, 300–900 Hz |
 | `rit` | knob | RIT offset; switches RIT on. Icom radios share one offset between RIT and XIT |
@@ -340,3 +358,11 @@ Buttons only.
 | `vfoSwap` | VFO A/B |  |
 | `atuTune` | ATU tune |  |
 <!-- actions:end -->
+
+## Licence
+
+Copyright © 2026 Alastair Moore, G3AJM.
+
+CTR2 Bridge is free software: you can redistribute it and modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License or (at your option) any later version. It comes with no warranty. See [LICENSE](LICENSE) for the full text.
+
+An independent project, not affiliated with or endorsed by Lynovation or Icom.

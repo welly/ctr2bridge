@@ -109,7 +109,7 @@ struct XModemTests {
 /// A settings file shaped like a v3.00.00 export: same keys and table sizes for map 0 and map 1, `\n\r` lines.
 private func fixture(map: Int = 0) -> [UInt8] {
     var l = ["### SOF=EX", "### CTR2-Dial Export File - v3.00.00", "", "### SOF=IN", "### CTR2-Dial Initialization File", "",
-             "Version=v3.00.00", "opt.map_D=\(map)", "opt.dialMapName_D0=SmartSDR", "opt.dialMapName_D1=THETIS", "opt.pttCtrl_D=99", "macro0=cq cq de test =k",
+             "Version=v3.00.00", "opt.map_D=\(map)", "opt.dialMapName_D0=SmartSDR", "opt.dialMapName_D1=THETIS", "opt.pttCtrl_D=99", "opt.ringMode_D0=0", "opt.ringMode_D1=0", "macro0=cq cq de test =k",
              "knobACmd_D0=101", "knobACtl_D0=1"]
     for i in 0..<0x24 { l.append("dialType_D\(String(i, radix: 16))=1") }
     for i in 0..<0x24 { l.append("dialLbl_D\(String(i, radix: 16))=Dial\(100 + i % 0x12)") }
@@ -170,11 +170,50 @@ struct QuadSettingsTests {
 
 @Suite("Writing a layout into a settings file")
 struct QuadLayoutTests {
+    /// On the Quad, Ring CTL = Band (Dial 102) exported as 5, and Navigation as 0 (2026-12-14).
+    @Test func ringCTLMatchesTheRealExport() throws {
+        let c = try config(#"{ "midi": { "type": "cc", "channel": 1, "number": 102 }, "action": "band", "quad": ["ring"] }"#)
+        #expect(try QuadSettings(bytes: fixture()).applying(c).settings["opt.ringMode_D0"] == "5")
+    }
+
+    @Test func theRingRefusesDialsTheQuadDoesNotOffer() throws {
+        let c = try config(#"{ "midi": { "type": "cc", "channel": 1, "number": 110 }, "action": "band", "quad": ["ring"] }"#)
+        #expect(throws: QuadLayoutError.self) { try QuadSettings(bytes: fixture()).applying(c) }
+    }
+
+    @Test(arguments: zip(QuadRingMode.allCases, ["0", "1", "2"]))
+    func theRingCanHaveOneOfTheQuadsOwnModes(mode: QuadRingMode, value: String) throws {
+        var c = try config(#"{ "midi": { "type": "cc", "channel": 1, "number": 102 }, "action": "band", "quad": ["ring"] }"#)
+        c.setRing(mode)
+        #expect(c.controls.isEmpty)
+        c = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
+        var base = try QuadSettings(bytes: fixture())
+        try base.set("opt.ringMode_D0", "5")
+        #expect(try base.applying(c).settings["opt.ringMode_D0"] == value)
+        // Giving the ring an action takes the mode away again.
+        try c.place(ControlAction("band"), at: .ring)
+        #expect(c.quadRingMode == nil)
+        #expect(try base.applying(c).settings["opt.ringMode_D0"] != value)
+    }
+
+    @Test func theRingCannotHaveBothAnActionAndAMode() throws {
+        var c = try config(#"{ "midi": { "type": "cc", "channel": 1, "number": 102 }, "action": "band", "quad": ["ring"] }"#)
+        c.quadRingMode = .navigation              // only by hand-editing the file
+        #expect(throws: QuadLayoutError.self) { try QuadSettings(bytes: fixture()).applying(c) }
+    }
+
+    @Test func aRingTheConfigDoesNotUseIsListed() throws {
+        let c = try config(#"{ "midi": { "type": "cc", "channel": 1, "number": 100 }, "action": "tune", "quad": ["knobD.turn"] }"#)
+        var base = try QuadSettings(bytes: fixture())
+        try base.set("opt.ringMode_D0", "5")
+        #expect(try base.applying(c).warnings == ["ring sends CC 102, which the config doesn't use"])
+    }
+
     @Test func writesDialsKnobsPressesLabelsRingAndPTT() throws {
         let c = try config("""
           { "midi": { "type": "cc", "channel": 1, "number": 100 }, "action": "tune", "encoder": "WheelA", "quad": ["knobD.turn"], "label": "VFO" },
           { "midi": { "type": "cc", "channel": 1, "number": 107 }, "action": "rit", "encoder": "SliderB", "quad": ["knobB.turn", "knobD.push"] },
-          { "midi": { "type": "cc", "channel": 1, "number": 110 }, "action": "keySpeed", "quad": ["ring"] },
+          { "midi": { "type": "cc", "channel": 1, "number": 105 }, "action": "keySpeed", "quad": ["ring"] },
           { "midi": { "type": "note", "channel": 1, "number": 7 }, "action": "stepCycle", "quad": ["knobD.short"], "label": "Step +" },
           { "midi": { "type": "note", "channel": 1, "number": 42 }, "action": "atuTune", "quad": ["knobA.long", "sw2.short"] },
           { "midi": { "type": "note", "channel": 1, "number": 98 }, "action": "ptt" }
@@ -184,14 +223,15 @@ struct QuadLayoutTests {
         #expect(s["dialType_D0"] == "3")
         #expect(s["dialLbl_D0"] == "VFO")
         #expect(s["dialType_D7"] == "2")
-        #expect(s["dialType_Da"] == "3")          // keySpeed's default encoder is WheelA
+        #expect(s["dialType_D5"] == "3")          // keySpeed's default encoder is WheelA
         #expect(s["knobCtl_D8"] == "100")
         #expect(s["KnobType_D8"] == "3")
         #expect(s["knobCtl_D4"] == "107")
         #expect(s["knobCtl_D9"] == "107")
         #expect(s["KnobType_D9"] == "2")
-        #expect(s["knobACmd_D0"] == "110")
-        #expect(s["knobACtl_D0"] == "3")
+        #expect(s["opt.ringMode_D0"] == "8")      // Ring CTL: Dial 105
+        #expect(s["opt.ringMode_D1"] == "0")
+        #expect(s["knobACmd_D0"] == "101")        // the Dial on the screen is left alone
         #expect(s["gSw_Da"] == "7")
         #expect(s["gSw_D5"] == "42")
         #expect(s["gSw_D2"] == "42")

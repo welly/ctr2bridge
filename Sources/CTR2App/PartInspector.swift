@@ -37,7 +37,12 @@ struct SlotEditor: View {
     var body: some View {
         Section(slot.shortName) {
             Picker("Does", selection: actionBinding) {
-                Text("Nothing").tag("")
+                Text(slot == .ring ? "Leave as it is on the Quad" : "Nothing").tag("")
+                if slot == .ring {
+                    Section("The Quad's own modes") {
+                        ForEach(QuadRingMode.allCases, id: \.self) { m in Text(m.title).tag("ring:\(m.rawValue)") }
+                    }
+                }
                 ForEach(ActionMenu.groups, id: \.self) { g in
                     let items = ActionMenu.choices().filter { $0.group == g && (slot.isDial ? $0.onKnob : $0.onButton) }
                         .filter { $0.action != .builtIn(.ptt) }   // PTT is the Quad's PTT note, set under SW1
@@ -51,6 +56,9 @@ struct SlotEditor: View {
                 if let c = control, !ActionMenu.choices().contains(where: { $0.action == c.action && (slot.isDial ? $0.onKnob : $0.onButton) }) {
                     Text(c.action.name).tag(c.action.name)
                 }
+            }
+            if slot == .ring, control == nil {
+                Text(ringHelp).font(.caption).foregroundStyle(.secondary)
             }
             if let choice, let control {
                 Text(choice.help).font(.caption).foregroundStyle(.secondary)
@@ -89,7 +97,15 @@ struct SlotEditor: View {
     }
 
     private var actionBinding: Binding<String> {
-        Binding(get: { control?.action.name ?? "" }, set: { id in
+        Binding(get: {
+            if let control { return control.action.name }
+            if slot == .ring, let m = editor.draft.quadRingMode { return "ring:\(m.rawValue)" }
+            return ""
+        }, set: { id in
+            if id.hasPrefix("ring:") {
+                if let m = QuadRingMode(rawValue: String(id.dropFirst(5))) { editor.setRing(m, undo: undo) }
+                return
+            }
             if id.isEmpty { editor.clear(slot, undo: undo); return }
             guard let c = ActionMenu.choices().first(where: { $0.id == id }) else { return }
             var set: ConfigValue?
@@ -100,6 +116,14 @@ struct SlotEditor: View {
             }
             editor.place(c, set: set, at: slot, undo: undo)
         })
+    }
+
+    private var ringHelp: String {
+        switch editor.draft.quadRingMode {
+        case nil: return "Program Quad won't change the Quad's Ring CTL setting."
+        case .navigation: return "The ring scrolls through what's on the Quad's screen."
+        case .fineTune, .sync2Dial: return "One of the Quad's Ring CTL modes. If the ring sends a Dial that nothing is assigned to, the Log page says which."
+        }
     }
 
     private var encoderBinding: Binding<EncoderMode> {

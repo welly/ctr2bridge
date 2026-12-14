@@ -101,8 +101,14 @@ struct StatusLight: View {
     }
 }
 
+enum Beta {
+    static let issues = URL(string: "https://github.com/welly/ctr2bridge/issues")!
+    static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–" }
+}
+
 struct StatusView: View {
     let model: BridgeModel
+    @AppStorage(StepDisplay.enabledKey) private var showStep = true
 
     var body: some View {
         Form {
@@ -112,7 +118,13 @@ struct StatusView: View {
                     case .imported(let from):
                         Text("Your config was copied from \(from). That file is untouched; the app now keeps its own copy, with a backup of every change.")
                     case .startedFresh:
-                        Text("Started with the standard layout: VFO, volume, RIT, XIT and PTT. Change it in the Configurator.")
+                        Text("""
+                            The bridge is switched off until you're ready:
+                            1. Set the radio's USB (B) Function to CI-V, and make sure USB SEND and USB Keying don't use USB (B). Otherwise switching the bridge on could key the transmitter.
+                            2. On Controls, look over the starting layout (VFO, volume, RIT, XIT and PTT), press Save if you change it, then use Program Quad. If the Quad and the app don't match, the first turn of a knob can send the volume to full.
+                            3. On Radio, check the bands: they follow the UK band plan.
+                            4. Turn the volume down, then switch the bridge on below. Try PTT into a dummy load first.
+                            """)
                     case .alreadyThere:
                         EmptyView()
                     }
@@ -120,6 +132,7 @@ struct StatusView: View {
             }
             Section {
                 Toggle("Bridge on", isOn: Binding(get: { model.bridgeEnabled }, set: { model.bridgeEnabled = $0 }))
+                Toggle("Show the tuning step on screen when it changes", isOn: $showStep)
                 row(model.radioLine)
                 row(model.quadLine)
                 if model.transmitting {
@@ -143,6 +156,14 @@ struct StatusView: View {
                 LabeledContent("Log") {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([model.logFileURL]) }
                 }
+            }
+            Section("Beta") {
+                LabeledContent("Version \(Beta.version)") {
+                    Link("Report a Problem…", destination: Beta.issues)
+                }
+                Text("CTR2 Bridge is still being tested. Please say what you did, which Quad firmware you have, and attach the log. Don't attach Quad backups: they hold your CW macros.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

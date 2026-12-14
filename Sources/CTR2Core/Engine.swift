@@ -10,6 +10,8 @@ public struct EngineState: Equatable {
     public var radioPort: String?
     /// The radio has answered recently (the port can be open with the radio switched off).
     public var radioAnswering: Bool
+    /// Goes up each time a control picks a tuning step, even at either end, so the app can show the step.
+    public var stepPicks = 0
 }
 
 /// Turns controller events into radio commands and keeps a copy of the radio's state.
@@ -31,9 +33,22 @@ final class Engine {
     // Local state
     private let steps: [Int]
     private var stepIndex = 0
+    private var stepPicks = 0
+    private var unassignedSeen: Set<String> = []
+    /// For actions that choose from a short list with a smooth knob (see `oneAtATime`).
+    private var gestures: [MIDIMatch: (lastMessage: Date, lastMove: Date)] = [:]
+    /// A pause this long ends a flick; turning without a pause moves once per `repeatTime`.
+    private let flickGap: TimeInterval = 0.2
+    private let repeatTime: TimeInterval = 0.6
     private var pendingTune = 0
     private var tuneFlushScheduled = false
-    private var lastLocalFrequencySet = Date.distantPast
+    /// One setting the radio reports, for `changedHere`.
+    private enum Setting: Hashable { case frequency, mode, feature(String), ritOffset, rit, xit }
+    /// When the controller last changed each setting. The radio may answer a poll sent before the change just
+    /// after it, still with the old value, so its answers for that setting are ignored for `settleTime`.
+    /// The next poll puts things right if the radio refused the change.
+    private var changedHere: [Setting: Date] = [:]
+    private let settleTime: TimeInterval = 0.4
     private var lastAbsolute: [MIDIMatch: Int] = [:]
     private var bandMemory: [String: Int] = [:]
     private var bandMemoryMode: [String: RadioMode] = [:]
@@ -112,7 +127,7 @@ final class Engine {
         let window = max(3 * (cfg.pollSeconds ?? 0), 3)
         let answering = radioPort != nil && lastReply.map { Date().timeIntervalSince($0) < window } == true
         return EngineState(frequency: frequency, mode: mode, stepHz: steps[stepIndex], transmitting: transmitting,
-                           radioPort: radioPort, radioAnswering: answering)
+                           radioPort: radioPort, radioAnswering: answering, stepPicks: stepPicks)
     }
 
     /// On `q`. Tells `onStateChanged` if anything it shows has changed.
@@ -149,6 +164,7 @@ final class Engine {
         }
         // Catch up with anything changed on the radio while it was away.
         frequency = nil
+        changedHere = [:]
         link.requestState(features: polledFeatures)
     }
 
@@ -162,16 +178,23 @@ final class Engine {
         defer { publish() }
         switch u {
         case .frequency(let f):
-            // While the knob is turning, ignore the radio's echoes of our own changes.
-            if Date().timeIntervalSince(lastLocalFrequencySet) > 0.4 || frequency == nil { frequency = f }
+            if frequency == nil || settled(.frequency) { frequency = f }
         case .mode(let m, let fil):
+            guard settled(.mode) else { return }
             mode = m
             if let fil { filter = fil }
-        case .feature(let id, let v): values[id] = v
-        case .ritOffset(let v): ritOffset = v
-        case .ritEnabled(let on): ritOn = on
-        case .xitEnabled(let on): xitOn = on
+        case .feature(let id, let v): if settled(.feature(id)) { values[id] = v }
+        case .ritOffset(let v): if settled(.ritOffset) { ritOffset = v }
+        case .ritEnabled(let on): if settled(.rit) { ritOn = on }
+        case .xitEnabled(let on): if settled(.xit) { xitOn = on }
         }
+    }
+
+    /// Call whenever the controller changes a setting.
+    private func changed(_ s: Setting) { changedHere[s] = Date() }
+
+    private func settled(_ s: Setting) -> Bool {
+        changedHere[s].map { Date().timeIntervalSince($0) > settleTime } ?? true
     }
 
     // MARK: - Controller -> radio
@@ -194,6 +217,9 @@ final class Engine {
         guard let ctl = cfg.controls.first(where: {
             $0.midi.type == kind && $0.midi.channel == ev.channel && $0.midi.number == ev.number
         }) else {
+            // Once per control in the ordinary log: it shows a Quad that isn't programmed to match.
+            let what = "\(kind == .cc ? "Dial" : "Button") \(ev.number) (\(kind.rawValue), channel \(ev.channel))"
+            if unassignedSeen.insert(what).inserted { Log.info("The controller sent \(what), which nothing is assigned to") }
             Log.debug("Unmapped: \(kind.rawValue) ch\(ev.channel) #\(ev.number) = \(ev.value)")
             return
         }
@@ -212,6 +238,7 @@ final class Engine {
             } else if action == .mode {
                 if pressed, let m = modeButtons[ctl.midi] {
                     mode = m
+                    changed(.mode)
                     link.setMode(m, filter: nil)
                     Log.info("Mode \(m.rawValue)")
                 }
@@ -250,6 +277,25 @@ final class Engine {
         return d * max(1, ctl.sensitivity ?? 1)
     }
 
+    /// Whether a turn should move one place along a short list (steps, modes, bands). Knobs A to C and the gray
+    /// ring click, so every message counts. Knob D is smooth and sends a message every 20-60 ms, so there a
+    /// flick counts once or it would run from one end to the other.
+    private func oneAtATime(_ ctl: ControlMapping) -> Bool {
+        let smooth = (ctl.quad ?? []).contains { [.turn(.knobD), .pushTurn(.knobD)].contains($0) }
+        guard smooth else { return true }
+        let now = Date()
+        let last = gestures[ctl.midi] ?? (.distantPast, .distantPast)
+        let move = now.timeIntervalSince(last.lastMessage) >= flickGap || now.timeIntervalSince(last.lastMove) >= repeatTime
+        gestures[ctl.midi] = (now, move ? now : last.lastMove)
+        return move
+    }
+
+    private func pickStep(_ i: Int) {
+        if i != stepIndex { Log.info("Tuning step \(stepLabel(steps[i]))") }
+        stepIndex = i
+        stepPicks += 1
+    }
+
     private func knob(_ ctl: ControlMapping, _ action: Action, rawValue: Int) {
         let d = clicks(ctl, rawValue: rawValue)
 
@@ -259,11 +305,32 @@ final class Engine {
             pendingTune += d
             scheduleTuneFlush()
 
+        case .tuningStep:
+            guard d != 0, oneAtATime(ctl) else { return }
+            pickStep(clamp(stepIndex + d.signum(), 0, steps.count - 1))
+
+        case .modeStep:
+            let list = cfg.modes ?? [.CW, .USB, .LSB]
+            guard d != 0, !list.isEmpty, oneAtATime(ctl) else { return }
+            guard !transmitting else { Log.info("Mode change ignored while transmitting"); return }
+            // A mode that isn't in the list (or isn't known yet) goes to the first one.
+            let i = mode.flatMap { list.firstIndex(of: $0) }.map { clamp($0 + d.signum(), 0, list.count - 1) } ?? 0
+            guard list[i] != mode else { return }
+            mode = list[i]
+            changed(.mode)
+            link.setMode(list[i], filter: nil)
+            Log.info("Mode \(list[i].rawValue)")
+
+        case .band:
+            guard d != 0, oneAtATime(ctl) else { return }
+            changeBand(up: d > 0)
+
         case .keySpeed:
             guard d != 0 else { return }
             let wpm = clamp(wpmFrom(values["keySpeed"] ?? 64) + d, 6, 48)
             let v = Int((Double(wpm - 6) * 255 / 42).rounded())
             values["keySpeed"] = v
+            changed(.feature("keySpeed"))
             link.set("keySpeed", v)
             Log.info("Key speed \(wpm) wpm")
 
@@ -272,6 +339,7 @@ final class Engine {
             let hz = clamp(pitchFrom(values["cwPitch"] ?? 128) + d * 5, 300, 900)
             let v = Int((Double(hz - 300) * 255 / 600).rounded())
             values["cwPitch"] = v
+            changed(.feature("cwPitch"))
             link.set("cwPitch", v)
             Log.info("CW pitch \(hz) Hz")
 
@@ -285,13 +353,14 @@ final class Engine {
                 guard d != 0 else { return }
                 ritOffset = clamp(ritOffset + d * max(1, cfg.ritStep ?? 10), -9999, 9999)
             }
+            changed(.ritOffset)
             let sign = ritOffset >= 0 ? "+" : ""
             if action == .rit {
-                if !ritOn { ritOn = true; link.setRITEnabled(true) }
+                if !ritOn { ritOn = true; changed(.rit); link.setRITEnabled(true) }
                 link.setRITOffset(ritOffset)
                 Log.info("RIT \(sign)\(ritOffset) Hz")
             } else {
-                if !xitOn { xitOn = true; link.setXITEnabled(true) }
+                if !xitOn { xitOn = true; changed(.xit); link.setXITEnabled(true) }
                 link.setXITOffset(ritOffset)
                 Log.info("XIT \(sign)\(ritOffset) Hz")
             }
@@ -325,7 +394,7 @@ final class Engine {
         }
         nf = clamp(nf, 30_000, 74_800_000)
         frequency = nf
-        lastLocalFrequencySet = Date()
+        changed(.frequency)
         link.setFrequency(nf)
         Log.debug("Tune \(formatFreq(nf))")
         publish()
@@ -334,16 +403,13 @@ final class Engine {
     private func button(_ action: Action) {
         switch action {
         case .stepCycle:
-            stepIndex = (stepIndex + 1) % steps.count
-            Log.info("Tuning step \(stepLabel(steps[stepIndex]))")
+            pickStep((stepIndex + 1) % steps.count)
 
         case .stepDown:
-            stepIndex = max(0, stepIndex - 1)
-            Log.info("Tuning step \(stepLabel(steps[stepIndex]))")
+            pickStep(max(0, stepIndex - 1))
 
         case .stepReset:
-            stepIndex = 0
-            Log.info("Tuning step \(stepLabel(steps[stepIndex]))")
+            pickStep(0)
 
         case .bandUp, .bandDown:
             changeBand(up: action == .bandUp)
@@ -353,6 +419,7 @@ final class Engine {
             guard !list.isEmpty else { return }
             let i = mode.flatMap { list.firstIndex(of: $0) }.map { ($0 + 1) % list.count } ?? 0
             mode = list[i]
+            changed(.mode)
             link.setMode(list[i], filter: nil)
             Log.info("Mode \(list[i].rawValue)")
 
@@ -360,30 +427,35 @@ final class Engine {
             guard let m = mode else { link.requestFrequencyAndMode(); return }
             let next = ((filter ?? 1) % 3) + 1
             filter = next
+            changed(.mode)
             link.setMode(m, filter: next)
             Log.info("Filter FIL\(next)")
 
         case .pbtReset:
             values["pbtInner"] = 128; values["pbtOuter"] = 128
+            changed(.feature("pbtInner")); changed(.feature("pbtOuter"))
             link.set("pbtInner", 128)
             link.set("pbtOuter", 128)
             Log.info("Twin PBT centred")
 
         case .ritToggle:
             ritOn.toggle()
+            changed(.rit)
             link.setRITEnabled(ritOn)
             Log.info("RIT \(ritOn ? "on" : "off")")
 
         case .xitToggle:
             xitOn.toggle()
+            changed(.xit)
             link.setXITEnabled(xitOn)
             Log.info("XIT \(xitOn ? "on" : "off")")
 
         case .ritClear:
             ritOffset = 0
+            changed(.ritOffset)
             link.setRITOffset(0)
-            if ritOn { ritOn = false; link.setRITEnabled(false) }
-            if xitOn { xitOn = false; link.setXITEnabled(false) }
+            if ritOn { ritOn = false; changed(.rit); link.setRITEnabled(false) }
+            if xitOn { xitOn = false; changed(.xit); link.setXITEnabled(false) }
             Log.info("RIT/XIT cleared and off")
 
         case .pttToggle:
@@ -484,7 +556,7 @@ final class Engine {
     }
 
     private func setFeature(_ f: CIVFeature, _ v: Int) {
-        if f.isReadable { values[f.id] = v }
+        if f.isReadable { values[f.id] = v; changed(.feature(f.id)) }
         link.set(f.id, v)
         switch f.kind {
         case .level: Log.info("\(f.name) \(describeLevel(f, v))")
@@ -651,6 +723,8 @@ final class Engine {
     private func changeBand(up: Bool) {
         let bands = (cfg.bands ?? []).sorted { $0.low < $1.low }
         guard !bands.isEmpty else { Log.info("No bands configured"); return }
+        // A knocked knob mustn't move the radio (and an amplifier or tuner) to another band on transmit.
+        guard !transmitting else { Log.info("Band change ignored while transmitting"); return }
         guard let f = frequency else { link.requestFrequencyAndMode(); return }
 
         let currentIndex = bands.firstIndex { f >= $0.low && f <= $0.high }
@@ -668,10 +742,11 @@ final class Engine {
         }
         let nf = bandMemory[target.name] ?? target.start
         frequency = nf
-        lastLocalFrequencySet = Date()
+        changed(.frequency)
         link.setFrequency(nf)
         if let m = bandMemoryMode[target.name], m != mode {
             mode = m
+            changed(.mode)
             link.setMode(m, filter: nil)
         }
         Log.info("\(target.name)  \(formatFreq(nf))")

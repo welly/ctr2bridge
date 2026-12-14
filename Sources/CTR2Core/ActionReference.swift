@@ -55,6 +55,9 @@ public enum ActionReference {
     private static func describe(_ a: Action) -> String {
         switch a {
         case .tune: return "VFO, in the current tuning step"
+        case .tuningStep: return "Larger or smaller tuning step from `tuningSteps`, one per click, stopping at the ends"
+        case .modeStep: return "Next or previous mode in `modes`, one per click, stopping at the ends"
+        case .band: return "Next or previous band in `bands`, one per click, remembering the last frequency and mode on each"
         case .keySpeed: return "Keyer speed in WPM, 6–48 (for your paddle)"
         case .cwPitch: return "CW pitch in 5 Hz steps, 300–900 Hz"
         case .rit: return "RIT offset; switches RIT on. Icom radios share one offset between RIT and XIT"

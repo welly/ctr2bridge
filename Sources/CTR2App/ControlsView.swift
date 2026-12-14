@@ -24,7 +24,7 @@ enum QuadPart: Hashable, CaseIterable {
         case .knob: return "Detent knob with a push switch."
         case .sw(.sw1): return "Pushbutton. Also the PTT switch when the Quad's PTT setting is on (wired to the Key/PTT jack's ring)."
         case .sw: return "Pushbutton with short and long press."
-        case .ring: return "The detent ring around the screen, 12 clicks a turn."
+        case .ring: return "The ring around the screen, 12 clicks a turn. Program Quad sets the Quad's Ring CTL to what you choose here: one of its own modes, or an action."
         }
     }
 
@@ -69,15 +69,17 @@ struct ControlsView: View {
     @State private var session: QuadSession?
 
     var body: some View {
-        HSplitView {
+        // Not HSplitView: it won't shrink its panes with the window, so a small window lost both edges.
+        HStack(spacing: 0) {
             VStack(spacing: 0) {
                 QuadDrawing(editor: editor, model: model, selection: $part)
                     .padding(20)
-                    .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
                 ProblemsBar(editor: editor)
             }
+            Divider()
             PartInspector(editor: editor, part: part)
-                .frame(minWidth: 340, idealWidth: 380, maxWidth: 460)
+                .frame(width: 370)
         }
         .navigationTitle("Controls")
         .toolbar {
@@ -274,6 +276,7 @@ struct QuadDrawing: View {
                 return c.label ?? ActionMenu.choice(for: c.action)?.title ?? c.action.name
             }
         }
+        if p == .ring { return editor.draft.quadRingMode?.title }
         if case .sw(.sw1) = p, editor.draft.pttControlIndex != nil { return "PTT" }
         return nil
     }

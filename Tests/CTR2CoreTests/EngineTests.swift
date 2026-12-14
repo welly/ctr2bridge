@@ -60,6 +60,9 @@ struct EngineHarness {
 
     func press(_ number: Int) { note(number, on: true); note(number, on: false) }
 
+    /// Just after a press the engine ignores the radio's answers for that setting (see LateAnswerTests).
+    func waitOutLateAnswers() { Thread.sleep(forTimeInterval: 0.5) }
+
     func radioSays(_ u: RadioUpdate) {
         link.onUpdate?(u)
         engine.waitUntilIdle()
@@ -97,6 +100,7 @@ struct EngineTests {
         let h = try EngineHarness(#"{ "midi": { "type": "note", "channel": 1, "number": 7 }, "action": "\#(action)" }"#)
         h.press(7)
         #expect(h.link.lastSet! == (action, 1))
+        h.waitOutLateAnswers()
         h.radioSays(.feature(action, 0))   // changed back on the radio's front panel
         h.press(7)
         #expect(h.link.lastSet! == (action, 1))
@@ -145,6 +149,7 @@ struct FeatureActionTests {
         #expect(h.link.lastSet! == ("agc", 2))
         h.press(5)
         #expect(h.link.lastSet! == ("agc", 0))
+        h.waitOutLateAnswers()
         h.radioSays(.feature("agc", 1))   // MID, set on the radio: not in the list, so start again
         h.press(5)
         #expect(h.link.lastSet! == ("agc", 0))

@@ -120,6 +120,9 @@ public enum ActionMenu {
     private static func names(_ a: Action) -> (String, String, String) {
         switch a {
         case .tune: return ("VFO", "VFO", "Tuning")
+        case .tuningStep: return ("Tuning step", "Step", "Tuning")
+        case .modeStep: return ("Mode (knob)", "Mode", "Mode and filter")
+        case .band: return ("Band", "Band", "Tuning")
         case .stepCycle: return ("Step up", "Step ^", "Tuning")
         case .stepDown: return ("Step down", "Step v", "Tuning")
         case .stepReset: return ("Step reset", "Step rst", "Tuning")
@@ -145,6 +148,9 @@ public enum ActionMenu {
     private static func help(_ a: Action) -> String {
         switch a {
         case .tune: return "Tunes the VFO in the current step."
+        case .tuningStep: return "Clockwise for a larger step, stopping at the ends. The step shows on the Mac's screen. Best on the ring or Knob A, B or C, which click; Knob D is smooth, so there each flick moves one step."
+        case .modeStep: return "One mode per click through those chosen under Radio, stopping at the ends. Ignored while the bridge is transmitting."
+        case .band: return "One band per click, back to its last frequency and mode. Ignored while the bridge is transmitting."
         case .keySpeed: return "Keyer speed, 6–48 WPM."
         case .cwPitch: return "CW pitch in 5 Hz steps, 300–900 Hz."
         case .rit: return "RIT offset; switches RIT on. RIT and XIT share one offset on the radio."

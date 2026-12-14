@@ -269,8 +269,11 @@ extension QuadSettings {
                     used[slot] = who
                     if slot == .ring {
                         guard map == 0 else { problems.append("\(who): the ring can only be written in map 0 (not yet decoded for map 1)"); continue }
-                        set("knobACmd_D0", "\(c.midi.number)", "ring Dial")
-                        set("knobACtl_D0", "\(type)", "ring Dial type")
+                        guard Config.ringDials.contains(c.midi.number) else {
+                            problems.append("\(who): the Quad's ring can only use Dials 100–105, not \(c.midi.number)"); continue
+                        }
+                        // Ring CTL: 0 Navigation, 1 Fine Tune, 2 Sync2Dial, then Dials 100–105.
+                        set("opt.ringMode_D0", "\(c.midi.number - 100 + 3)", "ring (Ring CTL)")
                     } else if let k = slot.knobIndex {
                         set("knobCtl_D\(Self.hex(knobBase + k))", "\(c.midi.number)", "\(slot)")
                         set("KnobType_D\(Self.hex(knobBase + k))", "\(type)", "\(slot) type")
@@ -308,12 +311,25 @@ extension QuadSettings {
                 changes.append("\(slot): \(old)\(label.map { " (\"\($0)\")" } ?? "") → nothing")
             }
         }
+        if let m = config.quadRingMode {
+            if let who = used[.ring] {
+                problems.append("The ring is given to \(who) and also set to \(m.title)")
+            } else if map != 0 {
+                problems.append("The ring can only be written in map 0 (not yet decoded for map 1)")
+            } else {
+                set("opt.ringMode_D0", "\(m.value)", "ring (Ring CTL)")
+            }
+        }
         if !problems.isEmpty { throw QuadLayoutError.problems(problems) }
 
         // What the Quad will still send from slots the config left alone, that nothing handles.
         let handled = Set(config.controls.map { $0.midi })
         let channel = config.controls.first?.midi.channel ?? 1
         var warnings: [String] = []
+        if map == 0, used[.ring] == nil, let m = Int(s["opt.ringMode_D0"] ?? ""), (3...8).contains(m),
+           !handled.contains(MIDIMatch(type: .cc, channel: channel, number: m + 97)) {
+            warnings.append("ring sends CC \(m + 97), which the config doesn't use")
+        }
         for slot in QuadSlot.all where used[slot] == nil {
             if let k = slot.knobIndex, let v = Int(s["knobCtl_D\(Self.hex(knobBase + k))"] ?? ""), (100...117).contains(v),
                !handled.contains(MIDIMatch(type: .cc, channel: channel, number: v)) {

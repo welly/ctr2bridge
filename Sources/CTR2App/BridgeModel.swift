@@ -32,6 +32,12 @@ final class BridgeModel {
     private let logFile = LogFile()
 
     init() {
+        let store = self.store
+        let prepared = Result { try store.prepare() }
+        // A new user's Quad isn't programmed yet, and a slider read as WheelA would send the volume (and more)
+        // to one end at the first turn, so a fresh start waits to be switched on.
+        let fresh = (try? prepared.get()) == .startedFresh
+        if fresh { UserDefaults.standard.set(false, forKey: "bridgeEnabled") }
         bridgeEnabled = UserDefaults.standard.object(forKey: "bridgeEnabled") as? Bool ?? true
         Log.printsToStdout = false
         Log.sink = { [logFile, weak self] line in
@@ -39,7 +45,7 @@ final class BridgeModel {
             Task { @MainActor in self?.appendLog(line) }
         }
         do {
-            firstLaunch = try store.prepare()
+            firstLaunch = try prepared.get()
             config = try store.load()
         } catch {
             problem = "Couldn't read the config: \(error.localizedDescription)"
@@ -54,13 +60,23 @@ final class BridgeModel {
         problem = nil
         do {
             let b = try Bridge(config: config)
-            b.onStatus = { [weak self] s in Task { @MainActor in self?.status = s } }
+            b.onStatus = { [weak self] s in Task { @MainActor in self?.statusChanged(s) } }
             try b.start()
             bridge = b
             status = b.status
         } catch {
             problem = error.localizedDescription
             Log.error(error.localizedDescription)
+        }
+    }
+
+    private let stepDisplay = StepDisplay()
+
+    private func statusChanged(_ s: BridgeStatus) {
+        let before = status.radio?.stepPicks ?? 0
+        status = s
+        if let r = s.radio, r.stepPicks > before {
+            stepDisplay.show(step: r.stepHz, of: config?.tuningSteps ?? [r.stepHz])
         }
     }
 
