@@ -11,6 +11,9 @@ final class FakeLink: RadioLink {
     private(set) var ptt: [Bool] = []
 
     func start() throws {}
+    private(set) var stopped = false
+    func stop() { stopped = true }
+    var connectedTo: String? { stopped ? nil : "fake" }
     private(set) var stateRequests: [[String]] = []
     func requestState(features: [String]) { stateRequests.append(features) }
     func requestFrequencyAndMode() {}

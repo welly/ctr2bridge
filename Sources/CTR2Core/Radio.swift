@@ -1,7 +1,7 @@
 import Foundation
 
 /// Operating modes, with their Icom CI-V codes.
-enum RadioMode: String, Codable, CaseIterable {
+public enum RadioMode: String, Codable, CaseIterable {
     case LSB, USB, AM, CW, RTTY, FM, CWR = "CW-R", RTTYR = "RTTY-R"
 
     var civCode: UInt8 {
@@ -45,6 +45,10 @@ protocol RadioLink: AnyObject {
     /// The features this radio has: ids, names and value kinds.
     var catalogue: CIVCatalogue { get }
     func start() throws
+    /// Closes the connection for good (no reconnecting). Doesn't unkey: the engine does that first if it keyed.
+    func stop()
+    /// What the link is connected to ("/dev/cu.usbmodem141103", "127.0.0.1:4532"), or nil while waiting.
+    var connectedTo: String? { get }
     /// Frequency, mode, RIT/ΔTX and the given features (the ones some control uses). Unreadable or
     /// unknown ids are skipped.
     func requestState(features: [String])

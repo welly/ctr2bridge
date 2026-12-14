@@ -21,6 +21,9 @@ public final class MIDIInput {
     private let queue = DispatchQueue(label: "midi")
     /// Called when MIDI devices are added or removed.
     public var onSetupChanged: (() -> Void)?
+    /// Called with the names of the sources being listened to, whenever that changes.
+    public var onSourcesChanged: (([String]) -> Void)?
+    private var stopped = false
 
     public init(sourceFilter: String?, handler: @escaping (MIDIEvent) -> Void) {
         let f = sourceFilter?.trimmingCharacters(in: .whitespaces)
@@ -49,6 +52,18 @@ public final class MIDIInput {
         queue.sync { connectSources() }
     }
 
+    /// Stops listening. The input can't be started again; make a new one.
+    public func stop() {
+        queue.sync {
+            stopped = true
+            for (ep, _) in connected { MIDIPortDisconnectSource(port, ep) }
+            connected.removeAll()
+            names.removeAll()
+        }
+        if port != 0 { MIDIPortDispose(port); port = 0 }
+        if client != 0 { MIDIClientDispose(client); client = 0 }
+    }
+
     private func err(_ s: String) -> NSError {
         NSError(domain: "CTR2Bridge", code: 10, userInfo: [NSLocalizedDescriptionKey: s])
     }
@@ -62,6 +77,7 @@ public final class MIDIInput {
     }
 
     private func connectSources() {
+        guard !stopped else { return }
         for (ep, _) in connected { MIDIPortDisconnectSource(port, ep) }
         connected.removeAll()
         names.removeAll()
@@ -84,6 +100,7 @@ public final class MIDIInput {
             Log.info("MIDI: no matching sources yet" + (filter.map { " (filter \"\($0)\")" } ?? "")
                      + ". Plug in the controller, or pair it in Audio MIDI Setup > MIDI Studio > Bluetooth.")
         }
+        onSourcesChanged?(connected.values.sorted())
     }
 
     private func decode(_ packet: UnsafePointer<MIDIEventPacket>, source: String) {

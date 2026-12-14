@@ -83,6 +83,7 @@ final class CIVSerialLink: RadioLink {
     /// Every read, write, open and close happens here, one at a time.
     private let io = DispatchQueue(label: "civ.io")
     private var retryTimer: DispatchSourceTimer?
+    private var stopped = false
     private var lastRetryProblem: String?
     private var rx: [UInt8] = []
     private var warned = Set<String>()
@@ -124,6 +125,19 @@ final class CIVSerialLink: RadioLink {
     }
 
     private enum OpenResult { case opened, missing(String), failed(String) }
+
+    func stop() {
+        io.sync {
+            retryTimer?.cancel()
+            retryTimer = nil
+            readSource?.cancel()          // closes the file descriptor
+            readSource = nil
+            fd = -1
+            stopped = true
+        }
+    }
+
+    var connectedTo: String? { io.sync { fd >= 0 ? path : nil } }
 
     /// On `io`. Opens and configures the port and starts reading.
     private func openPort() -> OpenResult {
@@ -174,7 +188,7 @@ final class CIVSerialLink: RadioLink {
 
     /// On `io`. The port has gone (radio switched off, cable pulled): close it and wait for it to return.
     private func lost(_ why: String) {
-        guard fd >= 0 else { return }
+        guard fd >= 0, !stopped else { return }
         readSource?.cancel()          // closes the file descriptor
         readSource = nil
         fd = -1

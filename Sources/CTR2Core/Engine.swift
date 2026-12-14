@@ -1,5 +1,17 @@
 import Foundation
 
+/// What the engine knows, for a status display.
+public struct EngineState: Equatable {
+    public var frequency: Int?
+    public var mode: RadioMode?
+    public var stepHz: Int
+    public var transmitting: Bool
+    /// The radio's port (or rigctld address) while connected; nil while waiting for it.
+    public var radioPort: String?
+    /// The radio has answered recently (the port can be open with the radio switched off).
+    public var radioAnswering: Bool
+}
+
 /// Turns controller events into radio commands and keeps a copy of the radio's state.
 final class Engine {
     private let cfg: Config
@@ -26,6 +38,12 @@ final class Engine {
     private var bandMemory: [String: Int] = [:]
     private var bandMemoryMode: [String: RadioMode] = [:]
     private var pollTimer: DispatchSourceTimer?
+    /// Called on the engine's queue whenever `EngineState` changes.
+    var onStateChanged: ((EngineState) -> Void)?
+    private var lastPublished: EngineState?
+    private var radioPort: String?
+    private var lastReply: Date?
+    private var stopped = false
     /// Features some control uses: the only ones the full poll reads.
     private(set) var polledFeatures: [String] = []
     /// The mode for each "mode" control, filled in by `checkControls`.
@@ -51,6 +69,8 @@ final class Engine {
         link.onUpdate = { [weak self] u in self?.q.async { self?.apply(u) } }
         link.onConnectionChange = { [weak self] up in self?.q.async { self?.connectionChanged(up) } }
         try link.start()
+        let port = link.connectedTo
+        q.sync { radioPort = port; publish() }
         link.requestState(features: polledFeatures)
         Log.debug("Polling: \(polledFeatures.isEmpty ? "frequency, mode and RIT/XIT only" : polledFeatures.joined(separator: ", "))")
         Log.info("Tuning step \(stepLabel(steps[stepIndex]))")
@@ -65,10 +85,42 @@ final class Engine {
                 // Frequency/mode every tick; everything else (levels, NB/NR, RIT...) every 5th,
                 // so knobs carry on from values changed on the front panel or by other apps.
                 if ticks % 5 == 0 { self.link.requestState(features: self.polledFeatures) } else { self.link.requestFrequencyAndMode() }
+                self.publish()      // "answering" goes stale if the radio stops replying
             }
             t.resume()
             pollTimer = t
         }
+    }
+
+    /// Stops for good: no more polling, unkeys if this engine keyed the radio, closes the link.
+    func stop() {
+        q.sync {
+            stopped = true
+            pollTimer?.cancel()
+            pollTimer = nil
+        }
+        shutdown()
+        link.stop()
+        q.sync { radioPort = nil; lastReply = nil; publish() }
+    }
+
+    /// The state now, for a status display.
+    var state: EngineState { q.sync { currentState() } }
+
+    private func currentState() -> EngineState {
+        // Polls go out every pollSeconds; three missed in a row means the radio isn't answering.
+        let window = max(3 * (cfg.pollSeconds ?? 0), 3)
+        let answering = radioPort != nil && lastReply.map { Date().timeIntervalSince($0) < window } == true
+        return EngineState(frequency: frequency, mode: mode, stepHz: steps[stepIndex], transmitting: transmitting,
+                           radioPort: radioPort, radioAnswering: answering)
+    }
+
+    /// On `q`. Tells `onStateChanged` if anything it shows has changed.
+    private func publish() {
+        let s = currentState()
+        guard s != lastPublished else { return }
+        lastPublished = s
+        onStateChanged?(s)
     }
 
     /// True after the port went away mid-transmit: the radio may still be keyed, so unkey it when it's back.
@@ -76,7 +128,11 @@ final class Engine {
 
     /// The radio's port went away (false) or came back (true).
     private func connectionChanged(_ up: Bool) {
+        defer { publish() }
+        guard !stopped else { return }
+        radioPort = up ? link.connectedTo : nil
         if !up {
+            lastReply = nil
             if transmitting {
                 transmitting = false
                 pttTimer?.cancel()
@@ -102,6 +158,8 @@ final class Engine {
     // MARK: - Radio -> state
 
     private func apply(_ u: RadioUpdate) {
+        lastReply = Date()
+        defer { publish() }
         switch u {
         case .frequency(let f):
             // While the knob is turning, ignore the radio's echoes of our own changes.
@@ -131,6 +189,7 @@ final class Engine {
     }
 
     private func process(_ ev: MIDIEvent) {
+        defer { publish() }
         let kind: MIDIMatch.Kind = ev.kind == .cc ? .cc : .note
         guard let ctl = cfg.controls.first(where: {
             $0.midi.type == kind && $0.midi.channel == ev.channel && $0.midi.number == ev.number
@@ -269,6 +328,7 @@ final class Engine {
         lastLocalFrequencySet = Date()
         link.setFrequency(nf)
         Log.debug("Tune \(formatFreq(nf))")
+        publish()
     }
 
     private func button(_ action: Action) {
@@ -548,6 +608,7 @@ final class Engine {
         } else {
             Log.info("<<< receive")
         }
+        publish()
     }
 
     /// Called when MIDI devices come or go: if the controller vanished mid-transmit, don't leave the radio keyed.

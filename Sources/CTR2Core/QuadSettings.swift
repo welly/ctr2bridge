@@ -46,6 +46,14 @@ public struct QuadSettings {
     public var version: String? { self["Version"] }
     /// The layout MIDI mode is using: 0 or 1 (`opt.map_D`).
     public var activeMap: Int { Int(self["opt.map_D"] ?? "0") ?? 0 }
+
+    /// The active map's Button labels, by Button number (1–60).
+    public var buttonLabels: [Int: String] {
+        let base = activeMap == 0 ? 0 : 0x3c
+        var out: [Int: String] = [:]
+        for n in 1...60 { if let l = self["btnLbl_D\(String(base + n - 1, radix: 16))"] { out[n] = l } }
+        return out
+    }
 }
 
 public enum QuadSettingsError: Error, LocalizedError, Equatable {
@@ -125,7 +133,7 @@ public enum QuadSlot: Hashable, Codable, CustomStringConvertible {
         }
     }
 
-    var isDial: Bool {
+    public var isDial: Bool {
         switch self {
         case .turn, .pushTurn, .ring: return true
         case .press: return false
@@ -157,7 +165,7 @@ public enum QuadSlot: Hashable, Codable, CustomStringConvertible {
         return base + (long ? 1 : 0)
     }
 
-    static var all: [QuadSlot] {
+    public static var all: [QuadSlot] {
         Knob.allCases.flatMap { [QuadSlot.turn($0), .pushTurn($0)] } + [.ring]
             + Switch.allCases.flatMap { [QuadSlot.press(.switch($0), long: false), .press(.switch($0), long: true)] }
             + Knob.allCases.flatMap { [QuadSlot.press(.knob($0), long: false), .press(.knob($0), long: true)] }

@@ -7,8 +7,11 @@ private final class FakePort: XModemPort {
     var incoming: [UInt8] = []
     var written: [[UInt8]] = []
     var onWrite: (([UInt8], FakePort) -> Void)?
+    /// Arrives once everything in `incoming` has been read, like the Quad's screen after a transfer.
+    var later: [UInt8] = []
 
     func read(max: Int, timeout: TimeInterval) throws -> [UInt8] {
+        if incoming.isEmpty { incoming = later; later = [] }
         let n = min(max, incoming.count)
         let out = Array(incoming.prefix(n))
         incoming.removeFirst(n)
@@ -275,5 +278,69 @@ struct QuadLayoutTests {
         #expect(throws: DecodingError.self) {
             try config(#"{ "midi": { "type": "cc", "channel": 1, "number": 100 }, "action": "tune", "quad": ["knob D turn"] }"#)
         }
+    }
+}
+
+@Suite("Programming the Quad")
+struct QuadProgrammerTests {
+    @Test func findsTheQuadByName() {
+        let ports = [USBSerialPort(path: "/dev/cu.usbmodem141103", vendorID: 0x0C26, productName: "IC-7300MK2"),
+                     USBSerialPort(path: "/dev/cu.usbmodem14301", productName: "M5STACK_DIAL")]
+        #expect(QuadProgrammer.findPort(in: ports) == "/dev/cu.usbmodem14301")
+        #expect(QuadProgrammer.findPort(in: [ports[0]]) == nil)
+    }
+
+    @Test func refusesFilesItCantVouchFor() {
+        #expect(throws: Never.self) { try QuadProgrammer.checkForImport(fixture()) }
+        let other = Array(String(decoding: fixture(), as: UTF8.self).replacingOccurrences(of: "v3.00.00", with: "v3.01.00").utf8)
+        #expect(throws: QuadProgrammerError.unknownFirmware("v3.01.00")) { try QuadProgrammer.checkForImport(other) }
+        #expect(throws: QuadProgrammerError.tooBig) { try QuadProgrammer.checkForImport(fixture() + [UInt8](repeating: 0x41, count: 70_000)) }
+    }
+
+    @Test func exportReturnsTheParsedSettings() throws {
+        let file = fixture()
+        let sender = FakePort()
+        sender.incoming = [0x15]
+        sender.onWrite = { bytes, port in if bytes.first == 0x01 || bytes == [0x04] { port.incoming.append(0x06) } }
+        try XModem.send(file, on: sender, startTimeout: 5)
+
+        let quad = FakePort()
+        quad.incoming = sender.written.flatMap { $0 }
+        let (data, settings) = try QuadProgrammer.export(on: quad, startTimeout: 5)
+        #expect(data == file)
+        #expect(settings.version == "v3.00.00")
+    }
+
+    @Test func importReportsWhatTheQuadSaid() throws {
+        let quad = FakePort()
+        quad.incoming = [0x15]
+        quad.onWrite = { bytes, port in
+            if bytes.first == 0x01 { port.incoming.append(0x06) }
+            if bytes == [0x04] {
+                port.incoming.append(0x06)
+                port.later = Array("\u{1B}[2J\u{1B}[1;1HImport Status\u{1B}[3;1HSettings have been imported from PC".utf8)
+            }
+        }
+        let said = try QuadProgrammer.importSettings(fixture(), on: quad, startTimeout: 5)
+        #expect(said == "Import Status\nSettings have been imported from PC")
+    }
+
+    @Test func aFailedImportCarriesTheQuadsScreen() {
+        let quad = FakePort()
+        quad.incoming = Array("\u{1B}[1;1HSETTINGS PAGE\u{1B}[2;1HExport Settings".utf8)     // never asks for the file
+        #expect(throws: QuadProgrammerError.importFailed(XModemError.noReceiver.localizedDescription,
+                                                         quadSaid: "SETTINGS PAGE\nExport Settings")) {
+            try QuadProgrammer.importSettings(fixture(), on: quad, startTimeout: 0.3)
+        }
+        #expect(quad.written.isEmpty)
+    }
+
+    @Test func backupsNeverOverwrite() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ctr2-quad-\(UUID().uuidString)")
+        let a = try QuadProgrammer.saveBackup([1], in: dir)
+        let b = try QuadProgrammer.saveBackup([2], in: dir)
+        #expect(a != b)
+        #expect(try Data(contentsOf: a) == Data([1]))
+        #expect(a.lastPathComponent.hasPrefix("quad-") && a.pathExtension == "ctr2")
     }
 }

@@ -37,6 +37,14 @@ final class RigctldLink: RadioLink {
         receive()
     }
 
+    func stop() {
+        queue.sync { conn?.cancel(); conn = nil }
+    }
+
+    var connectedTo: String? {
+        queue.sync { conn?.state == .ready ? "\(host):\(port)" : nil }
+    }
+
     private func receive() {
         conn?.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, done, err in
             guard let self else { return }

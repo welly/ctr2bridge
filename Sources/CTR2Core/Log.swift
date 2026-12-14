@@ -2,6 +2,10 @@ import Foundation
 
 public enum Log {
     public static var verbose = false
+    /// Print to stdout (the command line). The app turns this off and uses `sink`.
+    public static var printsToStdout = true
+    /// Receives every line, with its timestamp. Called under a lock: don't log from inside it.
+    public static var sink: ((String) -> Void)?
 
     private static let formatter: DateFormatter = {
         let f = DateFormatter()
@@ -25,8 +29,12 @@ public enum Log {
 
     private static func write(_ s: String) {
         lock.lock(); defer { lock.unlock() }
-        print("\(formatter.string(from: Date()))  \(s)")
-        fflush(stdout)
+        let line = "\(formatter.string(from: Date()))  \(s)"
+        if printsToStdout {
+            print(line)
+            fflush(stdout)
+        }
+        sink?(line)
     }
 }
 

@@ -6,14 +6,17 @@ ctr2bridge: use a Lynovation CTR2 controller (CTR2-Dial MIDI mode) with an Icom 
 
   ctr2bridge monitor [source-filter]   Show every MIDI message the controller sends (use this to fill in the config)
   ctr2bridge ports                      List serial ports (find your CI-V cable)
-  ctr2bridge run <config.json> [-v]     Run the bridge. -v also prints raw CI-V traffic. If the radio is off
-                                        or its cable is out, it waits, and reconnects when the radio is back
-  ctr2bridge check <config.json>        Check a config the way run does, without touching the radio or MIDI
+  ctr2bridge run [config.json] [-v]     Run the bridge. -v also prints raw CI-V traffic. If the radio's cable
+                                        is out, it waits, and reconnects when the radio is back
+  ctr2bridge check [config.json]        Check a config the way run does, without touching the radio or MIDI
+
+  Without a config path, run and check use the CTR2 Bridge app's config:
+  ~/Library/Application Support/CTR2 Bridge/config.json
   ctr2bridge actions                    List every action a control can use (Markdown)
 
   ctr2bridge quad export <port> <file.ctr2>
-        Save the Quad's settings. <port> is the Quad's own serial port (e.g. /dev/cu.usbmodem14301), not the
-        radio's. Start this first, then choose export on the Quad's Settings page.
+        Save the Quad's settings. <port> is the Quad's own serial port (e.g. /dev/cu.usbmodem14301, or auto to
+        find it), not the radio's. Start this first, then choose export on the Quad's Settings page.
   ctr2bridge quad import <port> <file.ctr2>
         Send a settings file to the Quad (replaces its settings; keep an export to go back to).
         Start this first, then go to the Quad's Settings page and choose import.
@@ -84,6 +87,15 @@ func listPorts() {
     }
 }
 
+/// The app's config, made on first use (from ~/ctr2.json if there is one), as the app would.
+func storedConfigPath() -> String {
+    let store = ConfigStore()
+    do { try store.prepare() } catch {
+        Log.error("Could not set up \(store.configURL.path): \(error.localizedDescription)"); exit(1)
+    }
+    return store.configURL.path
+}
+
 func check(configPath: String) {
     do {
         let bridge = try Bridge(config: try Config.load(path: configPath))
@@ -121,64 +133,39 @@ func quadExport(port: String, file: String) {
         Log.error("\(file) already exists. Choose another name so an earlier export isn't lost."); exit(1)
     }
     do {
-        let quad = try QuadSerialPort(path: port)
-        Log.info("Listening on \(port) for 3 minutes. Now choose export on the Quad's Settings page (settings only is enough).")
+        let quad = try QuadProgrammer.open(port)
+        Log.info("Listening on \(quad.path) for 3 minutes. Now choose export on the Quad's Settings page (settings only is enough).")
         var shown = 0
-        let data = try XModem.receive(on: quad) { blocks in
+        let (data, settings) = try QuadProgrammer.export(on: quad) { blocks in
             if blocks - shown >= 10 { shown = blocks; Log.info("\(blocks) blocks…") }
         }
-        let settings = try QuadSettings(bytes: data)
         try Data(data).write(to: URL(fileURLWithPath: path))
         Log.info("Saved \(data.count) bytes to \(file) (firmware \(settings.version ?? "?"), map \(settings.activeMap) active).")
-        if settings.version != "v3.00.00" {
-            Log.info("Note: this was decoded for firmware v3.00.00; check the file before writing to it.")
+        if settings.version != QuadProgrammer.knownFirmware {
+            Log.info("Note: this was decoded for firmware \(QuadProgrammer.knownFirmware); check the file before writing to it.")
         }
     } catch {
         Log.error(error.localizedDescription); exit(1)
     }
 }
 
-/// The Quad's screen text from raw terminal bytes: escape sequences and control characters removed.
-func screenText(_ bytes: [UInt8]) -> String {
-    let s = String(decoding: bytes, as: UTF8.self)
-        .replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[A-Za-z]", with: "\n", options: .regularExpression)
-    return s.components(separatedBy: .newlines)
-        .map { $0.filter { $0.isASCII && !$0.isNewline && ($0.asciiValue! >= 0x20) }.trimmingCharacters(in: .whitespaces) }
-        .filter { !$0.isEmpty && !$0.allSatisfy { $0 == "=" } }
-        .joined(separator: "\n")
-}
-
 func quadImport(port: String, file: String) {
     let path = (file as NSString).expandingTildeInPath
-    var heard: [UInt8] = []
     do {
         let data = Array(try Data(contentsOf: URL(fileURLWithPath: path)))
-        guard data.count < 64 * 1024 else { Log.error("\(file) is too big for a settings file."); exit(1) }
-        let settings = try QuadSettings(bytes: data)
-        guard settings.version == "v3.00.00" else {
-            Log.error("\(file) is for firmware \(settings.version ?? "?"); this was only worked out for v3.00.00."); exit(1)
-        }
-        let quad = try QuadSerialPort(path: port)
+        let settings = try QuadProgrammer.checkForImport(data)
+        let quad = try QuadProgrammer.open(port)
         Log.info("Ready to send \(file) (\(data.count) bytes, map \(settings.activeMap) active). Waiting up to 3 minutes:")
         Log.info("now go to the Quad's Settings page and choose import.")
-        try XModem.send(data, on: quad, startTimeout: 180, heard: { heard += $0 }) { done, total in
+        let said = try QuadProgrammer.importSettings(data, on: quad) { done, total in
             if done == 1 { Log.info("The Quad asked for the file. Sending \(total) blocks…") }
             else if done == total || done % 10 == 0 { Log.info("\(done)/\(total)") }
         }
         Log.info("Sent. The Quad acknowledged the whole file.")
-        var after: [UInt8] = []
-        let end = Date().addingTimeInterval(3)
-        while end.timeIntervalSinceNow > 0 { after += (try? quad.read(max: 4096, timeout: 0.3)) ?? [] }
-        let text = screenText(after)
-        if !text.isEmpty { Log.info("The Quad says:\n\(text)") }
+        if !said.isEmpty { Log.info("The Quad says:\n\(said)") }
         Log.info("Check the Quad's layout, then run `ctr2bridge monitor` to see what each control sends.")
     } catch {
-        Log.error(error.localizedDescription)
-        let text = screenText(heard)
-        if !text.isEmpty { Log.info("While waiting, the Quad sent:\n\(text.split(separator: "\n").suffix(12).joined(separator: "\n"))") }
-        else if case XModemError.noReceiver = error { Log.info("The Quad sent nothing at all while waiting.") }
-        Log.info("Nothing was changed on the Quad unless it says otherwise.")
-        exit(1)
+        Log.error(error.localizedDescription); exit(1)
     }
 }
 
@@ -231,10 +218,10 @@ case "quad" where args.count >= 5 && args[1] == "write":
     let options = Array(args[5...])
     guard options.allSatisfy({ $0 == "--clear-presses" }) else { print(usage); exit(1) }
     quadWrite(configPath: args[2], base: args[3], out: args[4], clearPresses: options.contains("--clear-presses"))
-case "check" where args.count == 2:
-    check(configPath: args[1])
-case "run" where args.count > 1:
-    run(configPath: args[1])
+case "check" where args.count <= 2:
+    check(configPath: args.count == 2 ? args[1] : storedConfigPath())
+case "run" where args.count <= 2:
+    run(configPath: args.count == 2 ? args[1] : storedConfigPath())
 default:
     print(usage)
     exit(args.isEmpty ? 0 : 1)

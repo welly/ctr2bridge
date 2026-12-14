@@ -1,7 +1,7 @@
 import Foundation
 
 /// How a knob reports rotation. The CTR2 "Dial control" types are accepted by their Lynovation names.
-enum EncoderMode: String, Codable {
+public enum EncoderMode: String, Codable, CaseIterable {
     /// CTR2 WheelA: centred on 64, 65+ clockwise, 63- anticlockwise (distance from 64 = speed)
     case wheelA = "WheelA"
     /// CTR2 WheelB: 1 = one step up, 126 = one step down
@@ -24,7 +24,7 @@ enum EncoderMode: String, Codable {
 
 /// Behaviours built into the engine: more than one radio command, local state, or safety rules.
 /// Everything else is a catalogue feature named by its id (see `ControlAction`).
-enum Action: String, Codable, CaseIterable {
+public enum Action: String, Codable, CaseIterable {
     // knobs
     case tune, keySpeed, cwPitch, rit, xit
     // buttons
@@ -42,7 +42,7 @@ enum Action: String, Codable, CaseIterable {
     /// Send the control's `bytes` as a CI-V command. The escape hatch for anything not in the catalogue.
     case civ
 
-    var isKnob: Bool {
+    public var isKnob: Bool {
         switch self {
         case .tune, .keySpeed, .cwPitch, .rit, .xit: return true
         default: return false
@@ -54,28 +54,28 @@ enum Action: String, Codable, CaseIterable {
 ///
 /// In the config it is just a string. Built-in names win; `keySpeed` and `cwPitch` are built in so a knob moves
 /// them in WPM and 5 Hz steps.
-enum ControlAction: Codable, Equatable {
+public enum ControlAction: Codable, Equatable {
     case builtIn(Action)
     case feature(String)
 
     /// Names from before the catalogue that now mean a feature.
     static let aliases = ["preampCycle": "preamp", "agcCycle": "agc"]
 
-    init(_ name: String) {
+    public init(_ name: String) {
         if let a = Action(rawValue: name) { self = .builtIn(a) }
         else { self = .feature(Self.aliases[name] ?? name) }
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         self.init(try decoder.singleValueContainer().decode(String.self))
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.singleValueContainer()
         try c.encode(name)
     }
 
-    var name: String {
+    public var name: String {
         switch self {
         case .builtIn(let a): return a.rawValue
         case .feature(let id): return id
@@ -84,17 +84,17 @@ enum ControlAction: Codable, Equatable {
 }
 
 /// A value written in the config for `set` or `values`: a number, or a name such as "MID" or "ON".
-enum ConfigValue: Codable, Equatable, CustomStringConvertible {
+public enum ConfigValue: Codable, Equatable, CustomStringConvertible {
     case number(Int)
     case name(String)
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if let n = try? c.decode(Int.self) { self = .number(n) }
         else { self = .name(try c.decode(String.self)) }
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.singleValueContainer()
         switch self {
         case .number(let n): try c.encode(n)
@@ -102,7 +102,7 @@ enum ConfigValue: Codable, Equatable, CustomStringConvertible {
         }
     }
 
-    var description: String {
+    public var description: String {
         switch self {
         case .number(let n): return "\(n)"
         case .name(let s): return "\"\(s)\""
@@ -131,88 +131,118 @@ enum ConfigValue: Codable, Equatable, CustomStringConvertible {
     }
 }
 
-struct MIDIMatch: Codable, Hashable {
-    enum Kind: String, Codable { case cc, note }
-    var type: Kind
+public struct MIDIMatch: Codable, Hashable {
+    public enum Kind: String, Codable { case cc, note }
+    public var type: Kind
     /// 1...16
-    var channel: Int
-    var number: Int
+    public var channel: Int
+    public var number: Int
+
+    public init(type: Kind, channel: Int, number: Int) {
+        self.type = type; self.channel = channel; self.number = number
+    }
 }
 
-struct ControlMapping: Codable {
-    var name: String?
-    var midi: MIDIMatch
-    var action: ControlAction
+public struct ControlMapping: Codable, Equatable {
+    public var name: String?
+    public var midi: MIDIMatch
+    public var action: ControlAction
     /// Buttons: set the feature to this value instead of stepping it (e.g. "FAST", "ON", 128).
-    var set: ConfigValue?
+    public var set: ConfigValue?
     /// Choices and numbers: step through only these values (e.g. ["FAST", "SLOW"]).
-    var values: [ConfigValue]?
+    public var values: [ConfigValue]?
     /// For "civ": the command to send, as hex: command, sub-command and data, e.g. "07 B0" (VFO A/B swap).
     /// The link adds the preamble, addresses and FD.
-    var bytes: String?
+    public var bytes: String?
     /// Knobs only. Default WheelA.
-    var encoder: EncoderMode?
+    public var encoder: EncoderMode?
     /// Multiplier for each knob click. Default 1.
-    var sensitivity: Int?
-    var invert: Bool?
+    public var sensitivity: Int?
+    public var invert: Bool?
     /// Where this control is on the Quad, for `ctr2bridge quad write`: "knobD.turn", "knobA.push", "sw2.short",
     /// "knobB.long", "ring". The bridge itself ignores it.
-    var quad: [QuadSlot]?
+    public var quad: [QuadSlot]?
     /// The Dial or Button label to write to the Quad (8 characters at most). The bridge itself ignores it.
-    var label: String?
+    public var label: String?
+
+    public init(name: String? = nil, midi: MIDIMatch, action: ControlAction, set: ConfigValue? = nil, values: [ConfigValue]? = nil,
+                bytes: String? = nil, encoder: EncoderMode? = nil, sensitivity: Int? = nil, invert: Bool? = nil,
+                quad: [QuadSlot]? = nil, label: String? = nil) {
+        self.name = name; self.midi = midi; self.action = action; self.set = set; self.values = values
+        self.bytes = bytes; self.encoder = encoder; self.sensitivity = sensitivity; self.invert = invert
+        self.quad = quad; self.label = label
+    }
 }
 
-struct Band: Codable {
-    var name: String
-    var low: Int
-    var high: Int
+public struct Band: Codable, Equatable {
+    public var name: String
+    public var low: Int
+    public var high: Int
     /// Where to land the first time this band is selected.
-    var start: Int
+    public var start: Int
+
+    public init(name: String, low: Int, high: Int, start: Int) {
+        self.name = name; self.low = low; self.high = high; self.start = start
+    }
 }
 
-struct LinkConfig: Codable {
-    enum Kind: String, Codable {
+public struct LinkConfig: Codable, Equatable {
+    public enum Kind: String, Codable {
         case civSerial = "civ-serial"
         case rigctld
     }
-    var type: Kind
+    public var type: Kind
     // civ-serial
     /// A path such as "/dev/cu.usbmodem141103", or "auto" to find the Icom radio's USB (B) port
     /// (whichever USB socket it's in).
-    var port: String?
+    public var port: String?
     /// With "auto": the radio's USB serial number ("IC-7300MK2 12345678"), only needed if several
     /// Icom radios are plugged in. `ctr2bridge ports` shows it.
-    var usbSerial: String?
-    var baud: Int?
+    public var usbSerial: String?
+    public var baud: Int?
     /// Hex string, e.g. "94". Must match MENU > SET > Connectors > CI-V > CI-V Address.
-    var radioAddress: String?
+    public var radioAddress: String?
     /// Hex string, e.g. "E0".
-    var controllerAddress: String?
+    public var controllerAddress: String?
     // rigctld
-    var host: String?
-    var tcpPort: Int?
+    public var host: String?
+    public var tcpPort: Int?
+
+    public init(type: Kind, port: String? = nil, usbSerial: String? = nil, baud: Int? = nil, radioAddress: String? = nil,
+                controllerAddress: String? = nil, host: String? = nil, tcpPort: Int? = nil) {
+        self.type = type; self.port = port; self.usbSerial = usbSerial; self.baud = baud
+        self.radioAddress = radioAddress; self.controllerAddress = controllerAddress; self.host = host; self.tcpPort = tcpPort
+    }
 }
 
-public struct Config: Codable {
+public struct Config: Codable, Equatable {
     /// Only use MIDI sources whose name contains this (case-insensitive). Empty or missing = all sources.
-    var midiSource: String?
-    var link: LinkConfig
+    public var midiSource: String?
+    public var link: LinkConfig
     /// Tuning steps in Hz, smallest first, for `stepCycle`/`stepDown`/`stepReset`. The first is used at start-up.
-    var tuningSteps: [Int]?
+    public var tuningSteps: [Int]?
     /// Snap the frequency to the step grid while tuning. Default true.
-    var snapToStep: Bool?
+    public var snapToStep: Bool?
     /// Level change per knob click on the 0...255 scale. Default 3.
-    var levelStep: Int?
+    public var levelStep: Int?
     /// RIT/XIT change per knob click in Hz (or per SliderB step). Default 10.
-    var ritStep: Int?
+    public var ritStep: Int?
     /// Modes cycled by `modeCycle`.
-    var modes: [RadioMode]?
-    var bands: [Band]?
+    public var modes: [RadioMode]?
+    public var bands: [Band]?
     /// Poll frequency and mode every N seconds (0 = off; rely on CI-V Transceive).
-    var pollSeconds: Double?
+    public var pollSeconds: Double?
     /// Safety: drop PTT after this many seconds of continuous transmit. Default 180. 0 disables (not advised).
-    var pttTimeoutSeconds: Double?
-    var controls: [ControlMapping]
+    public var pttTimeoutSeconds: Double?
+    public var controls: [ControlMapping]
+
+    public init(midiSource: String? = nil, link: LinkConfig, tuningSteps: [Int]? = nil, snapToStep: Bool? = nil,
+                levelStep: Int? = nil, ritStep: Int? = nil, modes: [RadioMode]? = nil, bands: [Band]? = nil,
+                pollSeconds: Double? = nil, pttTimeoutSeconds: Double? = nil, controls: [ControlMapping]) {
+        self.midiSource = midiSource; self.link = link; self.tuningSteps = tuningSteps; self.snapToStep = snapToStep
+        self.levelStep = levelStep; self.ritStep = ritStep; self.modes = modes; self.bands = bands
+        self.pollSeconds = pollSeconds; self.pttTimeoutSeconds = pttTimeoutSeconds; self.controls = controls
+    }
 
     public static func load(path: String) throws -> Config {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)

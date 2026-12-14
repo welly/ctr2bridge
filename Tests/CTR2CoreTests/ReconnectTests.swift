@@ -227,3 +227,48 @@ struct AutoPortTests {
         #expect(throws: (any Error).self) { try l.start() }
     }
 }
+
+@Suite("Engine state for a status display")
+struct EngineStateTests {
+    let ptt = #"{ "midi": { "type": "note", "channel": 1, "number": 99 }, "action": "ptt" }"#
+
+    @Test func reportsThePortAndWhetherTheRadioAnswers() throws {
+        let h = try EngineHarness(ptt)
+        var s = h.engine.state
+        #expect(s.radioPort == "fake")
+        #expect(!s.radioAnswering)              // port open, nothing heard yet
+        h.radioSays(.frequency(14_060_000))
+        s = h.engine.state
+        #expect(s.radioAnswering)
+        #expect(s.frequency == 14_060_000)
+
+        h.link.onConnectionChange?(false)
+        h.engine.waitUntilIdle()
+        #expect(!h.engine.state.radioAnswering)
+    }
+
+    @Test func publishesChangesOnly() throws {
+        let h = try EngineHarness(ptt)
+        var seen: [EngineState] = []
+        h.engine.onStateChanged = { seen.append($0) }
+        h.radioSays(.frequency(7_030_000))
+        h.radioSays(.frequency(7_030_000))      // the same again: nothing new to show
+        h.note(99, on: true)
+        h.note(99, on: false)
+        #expect(seen.map(\.frequency) == [7_030_000, 7_030_000, 7_030_000])
+        #expect(seen.map(\.transmitting) == [false, true, false])
+    }
+
+    @Test func stoppingUnkeysOnlyIfItKeyed() throws {
+        let h = try EngineHarness(ptt)
+        h.engine.stop()
+        #expect(h.link.ptt.isEmpty)
+        #expect(h.link.stopped)
+
+        let k = try EngineHarness(ptt)
+        k.note(99, on: true)
+        k.engine.stop()
+        #expect(k.link.ptt == [true, false])
+        #expect(k.engine.state.radioPort == nil)
+    }
+}

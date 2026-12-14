@@ -5,6 +5,19 @@ import Foundation
 public final class QuadSerialPort: XModemPort {
     public let path: String
     private var fd: Int32 = -1
+    private let lock = NSLock()
+    private var _cancelled = false
+
+    /// Makes the next read or write throw `QuadPortError.cancelled`, ending a transfer that's waiting
+    /// for the Quad (from another thread; reads wait at most 0.2 s at a time).
+    public func cancel() {
+        lock.lock(); _cancelled = true; lock.unlock()
+    }
+
+    private var cancelled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return _cancelled
+    }
 
     public init(path: String) throws {
         self.path = path
@@ -29,6 +42,7 @@ public final class QuadSerialPort: XModemPort {
     deinit { if fd >= 0 { close(fd) } }
 
     public func read(max: Int, timeout: TimeInterval) throws -> [UInt8] {
+        if cancelled { throw QuadPortError.cancelled }
         var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
         let ready = poll(&p, 1, Int32(timeout * 1000))
         guard ready > 0 else { return [] }
@@ -43,6 +57,7 @@ public final class QuadSerialPort: XModemPort {
     }
 
     public func write(_ bytes: [UInt8]) throws {
+        if cancelled { throw QuadPortError.cancelled }
         var sent = 0
         while sent < bytes.count {
             let n = bytes[sent...].withUnsafeBufferPointer { Darwin.write(fd, $0.baseAddress, $0.count) }
@@ -58,8 +73,10 @@ public final class QuadSerialPort: XModemPort {
 public enum QuadPortError: Error, LocalizedError {
     case open(String, String)
     case io(String)
+    case cancelled
     public var errorDescription: String? {
         switch self {
+        case .cancelled: return "Cancelled"
         case .open(let p, let why): return "Could not open \(p): \(why)"
         case .io(let why): return "Serial error: \(why)"
         }
